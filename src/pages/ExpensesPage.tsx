@@ -1,16 +1,13 @@
 import { CalendarClock } from 'lucide-react'
 import { Filters } from '../components/Filters'
-import { Link } from '../components/Link'
 import { SummaryCards } from '../components/SummaryCards'
 import { TransactionForm } from '../components/TransactionForm'
 import { TransactionList } from '../components/TransactionList'
 import { useUrlFilters } from '../hooks/useUrlFilters'
 import { availableMonths, filterTransactions } from '../lib/filter'
 import { monthLabel } from '../lib/dashboard'
-import { formatDate, formatVND, toMonthKey, todayISO } from '../lib/format'
+import { toMonthKey, todayISO } from '../lib/format'
 import { upcomingThisMonth } from '../lib/recurring'
-import { ROUTES } from '../lib/routes'
-import { focusRing } from '../lib/styles'
 import { summarize } from '../lib/summary'
 import type { Recurring } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
@@ -46,29 +43,10 @@ export function ExpensesPage({ transactions, recurring, debtNames, onAdd, onDele
       </div>
       <SummaryCards summary={summarize(filtered)} />
       {upcoming.length > 0 && (
-        <aside aria-label="Khoản định kỳ sắp tới" className="flex gap-3 rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-600">
-          <CalendarClock size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
-          <div className="space-y-1">
-            <p>
-              Chưa tính {upcoming.length} khoản định kỳ sắp đến hạn trong tháng này. Giao dịch sẽ tự được tạo vào đúng ngày.
-            </p>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1">
-              {upcoming.map(({ rule, date }) => (
-                <li key={rule.id}>
-                  {rule.name}{' '}
-                  <span className={`font-medium tabular-nums ${rule.kind === 'income' ? 'text-income' : 'text-expense'}`}>
-                    {rule.kind === 'income' ? '+' : '−'}
-                    {formatVND(rule.amount)}
-                  </span>{' '}
-                  ngày {formatDate(date)}
-                </li>
-              ))}
-            </ul>
-            <Link href={ROUTES.recurring} className={`inline-block rounded font-medium text-accent hover:underline ${focusRing}`}>
-              Xem khoản định kỳ
-            </Link>
-          </div>
-        </aside>
+        <p className="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-600">
+          <CalendarClock size={18} aria-hidden="true" className="shrink-0 text-gray-400" />
+          Chưa tính {upcoming.length} khoản định kỳ sắp đến hạn trong tháng này. Giao dịch sẽ tự được tạo vào đúng ngày.
+        </p>
       )}
       <TransactionForm onSubmit={onAdd} />
       <section aria-labelledby="tx-heading" className="space-y-3">
