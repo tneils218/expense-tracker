@@ -6,8 +6,7 @@ import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
 import type { DebtOption } from '../lib/debt'
 import type { GoalOption } from '../lib/goals'
-import type { SavingsGoalInput } from '../types/goal'
-import type { Recurring, RecurringInput } from '../types/recurring'
+import type { NewTarget, Recurring, RecurringInput } from '../types/recurring'
 import { EditDialog } from './EditDialog'
 import { RecurringForm } from './RecurringForm'
 
@@ -18,7 +17,7 @@ interface Props {
   onToggle: () => Promise<void>
   onDelete: () => Promise<void>
   /** Lưu bản sửa; trả về thông báo lỗi hoặc null */
-  onEdit: (input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
+  onEdit: (input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
   /** Tên khoản nợ (trả / thu nợ định kỳ) hoặc mục tiêu (tiết kiệm định kỳ) */
   targetName?: string | undefined
   /** Khoản nợ đã trả / thu đủ, hoặc mục tiêu đã đạt → khoản định kỳ đã tự dừng */
@@ -127,8 +126,8 @@ export function RecurringItem({
             initial={rule}
             debts={debtOptions}
             goals={goalOptions}
-            onSubmit={async (input, newGoal) => {
-              const error = await (newGoal ? onEdit(input, newGoal) : onEdit(input))
+            onSubmit={async (input, newTarget) => {
+              const error = await (newTarget ? onEdit(input, newTarget) : onEdit(input))
               if (!error) startOutsideTransition(() => setEditing(false))
               return error
             }}

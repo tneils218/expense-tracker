@@ -1,6 +1,8 @@
 // Khoản định kỳ: thu/chi tự cộng/trừ vào mỗi tháng.
 // Cùng kiểu discriminated union với Transaction — `kind` quyết định có `category` hay `source`;
 // riêng 'saving' góp vào mục tiêu tiết kiệm (`goalId`).
+import type { DebtInput } from './debt'
+import type { SavingsGoalInput } from './goal'
 import type { DistributiveOmit, RegularExpenseCategory, RegularIncomeSource } from './transaction'
 
 interface BaseRecurring {
@@ -66,3 +68,9 @@ export interface Occurrence {
 export interface PlannedOccurrence extends Occurrence {
   amount: number
 }
+
+/**
+ * Mục tiêu / khoản nợ tạo mới ngay trong form định kỳ ("+ Tạo … mới"):
+ * App tạo nó trước, rồi trỏ khoản định kỳ tới nó.
+ */
+export type NewTarget = { kind: 'goal'; input: SavingsGoalInput } | { kind: 'debt'; input: DebtInput }

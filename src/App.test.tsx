@@ -223,6 +223,7 @@ describe('<App />', () => {
     await user.click(screen.getByRole('radio', { name: 'Trả nợ' }))
     // Không có ô tên: tên khoản tự đặt theo khoản nợ
     expect(screen.queryByLabelText('Tên khoản')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Nam/), '+ Tạo khoản nợ mới'])
     await user.selectOptions(screen.getByLabelText('Khoản nợ cần trả'), screen.getByRole('option', { name: /^Nam \(còn 5\.000\.000/ }))
     // Bắt đầu ngày 1 của 2 tháng trước → 3 lần: 2tr, 2tr, 1tr
     const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
@@ -310,6 +311,31 @@ describe('<App />', () => {
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     expect(await screen.findByRole('heading', { name: 'Du lịch' })).toBeInTheDocument()
     expect(screen.getAllByText(/Tự góp/).length).toBeGreaterThan(0)
+  })
+
+  it('định kỳ thu nợ: tạo khoản cho vay mới ngay trong form thì trang Nợ cũng có khoản đó', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Khoản thu' }))
+    await user.click(screen.getByRole('radio', { name: 'Thu nợ' }))
+    expect(screen.getByText('Thu cho khoản cho vay mới')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Ai nợ mình'), 'Ngọc')
+    await user.type(screen.getByLabelText('Số tiền cho vay (VND)'), '3000000')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '1000000')
+    // Ngày 1 của 2 tháng trước → 3 lần thu 1tr → thu đủ
+    const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), `01/${m}/${y}`)
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản thu định kỳ' }))
+    expect(await screen.findByRole('button', { name: 'Xóa Thu nợ Ngọc' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    await user.click(screen.getByRole('button', { name: 'Người khác nợ mình' }))
+    expect(await screen.findByRole('heading', { name: 'Ngọc' })).toBeInTheDocument()
+    expect(screen.getByText('Đã thu đủ')).toBeInTheDocument()
   })
 
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {

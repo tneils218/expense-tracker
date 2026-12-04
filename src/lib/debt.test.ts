@@ -1,6 +1,6 @@
 import type { Debt } from '../types/debt'
 import type { Transaction } from '../types/transaction'
-import { debtProgress, parseDebtForm, parsePaymentForm, sortDebts, summarizeDebts } from './debt'
+import { debtProgress, parseDebtForm, parseNewDebtFields, parsePaymentForm, sortDebts, summarizeDebts } from './debt'
 import { isTransaction } from './validate'
 
 const bank: Debt = { id: 'd1', direction: 'owe', creditor: 'Ngân hàng', amount: 1_000_000, startDate: '2026-10-01', dueDate: '2026-11-30' }
@@ -97,5 +97,25 @@ describe('isTransaction với trả nợ', () => {
     expect(isTransaction({ id: 'x', kind: 'expense', category: 'debt', amount: 1, date: '2026-12-01' })).toBe(false)
     expect(isTransaction({ id: 'x', kind: 'income', source: 'debt', amount: 1, date: '2026-12-01' })).toBe(false)
     expect(isTransaction({ id: 'x', kind: 'income', source: 'debt', debtId: 'l1', amount: 1, date: '2026-12-01' })).toBe(true)
+  })
+})
+
+describe('parseNewDebtFields (tạo khoản nợ ngay trong form định kỳ)', () => {
+  const form = (fields: Record<string, string>) => {
+    const fd = new FormData()
+    for (const [k, v] of Object.entries(fields)) fd.set(k, v)
+    return fd
+  }
+  it('đọc các ô debt*, theo chiều được truyền vào', () => {
+    expect(parseNewDebtFields(form({ debtPerson: 'Nam', debtAmount: '5000000', debtStart: '2026-12-01', debtDue: '' }), 'lent')).toEqual({
+      direction: 'lent',
+      creditor: 'Nam',
+      amount: 5_000_000,
+      startDate: '2026-12-01',
+    })
+  })
+  it('lỗi giống form nợ', () => {
+    expect(parseNewDebtFields(form({ debtPerson: '', debtAmount: '1', debtStart: '2026-12-01' }), 'owe')).toBe('Nhập tên người hoặc nơi cho vay')
+    expect(parseNewDebtFields(form({ debtPerson: 'Nam', debtAmount: '0', debtStart: '2026-12-01' }), 'lent')).toBe('Số tiền cho vay phải lớn hơn 0')
   })
 })

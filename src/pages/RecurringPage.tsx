@@ -8,8 +8,8 @@ import { goalOptions } from '../lib/goals'
 import { isRecurringDebt, nextOccurrence, recurringTotals, ruleRemaining, sortRecurring } from '../lib/recurring'
 import { focusRing } from '../lib/styles'
 import type { Debt } from '../types/debt'
-import type { GoalContribution, SavingsGoal, SavingsGoalInput } from '../types/goal'
-import type { Recurring, RecurringInput } from '../types/recurring'
+import type { GoalContribution, SavingsGoal } from '../types/goal'
+import type { NewTarget, Recurring, RecurringInput } from '../types/recurring'
 import type { Transaction } from '../types/transaction'
 
 interface Props {
@@ -20,11 +20,11 @@ interface Props {
   /** Để gắn khoản tiết kiệm định kỳ với mục tiêu và biết mục tiêu nào đã đạt */
   goals: readonly SavingsGoal[]
   contributions: readonly GoalContribution[]
-  /** `newGoal`: form chọn "Tạo mục tiêu mới" → App tạo mục tiêu trước rồi mới tạo khoản định kỳ */
-  onAdd: (input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
+  /** `newTarget`: form chọn "+ Tạo … mới" → App tạo mục tiêu / khoản nợ trước rồi mới tạo khoản định kỳ */
+  onAdd: (input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
   onToggle: (rule: Recurring) => Promise<void>
   onDelete: (id: string) => Promise<void>
-  onEdit: (id: string, input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
+  onEdit: (id: string, input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
 }
 
 export function RecurringPage({ rules, debts, transactions, goals, contributions, onAdd, onToggle, onDelete, onEdit }: Props) {
@@ -109,7 +109,7 @@ export function RecurringPage({ rules, debts, transactions, goals, contributions
                   debtOptions={options}
                   goalOptions={goalChoices}
                   onToggle={() => onToggle(rule)}
-                  onEdit={(input, newGoal) => (newGoal ? onEdit(rule.id, input, newGoal) : onEdit(rule.id, input))}
+                  onEdit={(input, newTarget) => (newTarget ? onEdit(rule.id, input, newTarget) : onEdit(rule.id, input))}
                   onDelete={async () => {
                     removeOptimistic(rule.id)
                     await onDelete(rule.id)

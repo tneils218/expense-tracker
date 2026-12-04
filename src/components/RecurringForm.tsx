@@ -1,14 +1,13 @@
 import { useActionState, useId, useState } from 'react'
 import { todayISO } from '../lib/format'
 import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
-import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
-import type { DebtOption } from '../lib/debt'
+import { CATEGORY_LABELS, DEBT_COPY, SOURCE_LABELS } from '../lib/labels'
+import { NEW_DEBT, parseNewDebtFields, type DebtOption } from '../lib/debt'
 import { NEW_GOAL, parseNewGoalFields, type GoalOption } from '../lib/goals'
 import { isRecurringDebt, parseRecurringForm, recurringAutoName, scheduledDate } from '../lib/recurring'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
-import type { SavingsGoalInput } from '../types/goal'
-import type { Recurring, RecurringInput } from '../types/recurring'
+import type { NewTarget, Recurring, RecurringInput } from '../types/recurring'
 import { REGULAR_EXPENSE_CATEGORIES, REGULAR_INCOME_SOURCES } from '../types/transaction'
 import { AmountInput } from './AmountInput'
 import { ChoiceChips } from './ChoiceChips'
@@ -27,13 +26,18 @@ interface RawFields {
   goalName: string
   goalTarget: string
   goalDeadline: string
+  debtPerson: string
+  debtAmount: string
+  debtStart: string
+  debtDue: string
 }
 
 type FormState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; fields: RawFields }
 
 interface Props {
   /** Lưu khoản định kỳ; trả về thông báo lỗi hoặc null */
-  onSubmit: (input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
+  /** `newTarget`: chọn "+ Tạo … mới" → mục tiêu / khoản nợ cần tạo trước khi lưu khoản định kỳ */
+  onSubmit: (input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
   /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi" */
   initial?: Recurring
   /** Các khoản nợ / cho vay có thể gắn để trả / thu tự động hằng tháng */
@@ -67,6 +71,12 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   const goalTargetId = useId()
   const goalDeadlineId = useId()
   const debtId = useId()
+  // Khoản nợ đang chọn: khoản có sẵn đúng chiều hoặc NEW_DEBT ("Tạo … mới" → hiện thêm ô nhập khoản nợ)
+  const [debtChoice, setDebtChoice] = useState<string>(initial && isRecurringDebt(initial) ? initial.debtId : '')
+  const debtPersonId = useId()
+  const debtAmountId = useId()
+  const debtStartId = useId()
+  const debtDueId = useId()
   const amountId = useId()
   const startId = useId()
   const today = todayISO()
@@ -74,17 +84,24 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   const names = { debts: new Map(debts.map((d) => [d.id, d.name])), goals: new Map(goals.map((g) => [g.id, g.name])) }
 
   const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
-    // Tạo mục tiêu mới ngay trong form: kiểm tra mục tiêu trước, tên khoản = tên mục tiêu mới.
-    // App tạo mục tiêu rồi mới tạo khoản định kỳ trỏ tới nó.
+    // Tạo mục tiêu / khoản nợ mới ngay trong form: kiểm tra nó trước, tên khoản lấy theo nó.
+    // App tạo nó rồi mới tạo khoản định kỳ trỏ tới nó.
     const submit = async (): Promise<string | null> => {
-      if (kind !== 'saving' || formText(formData, 'goalId') !== NEW_GOAL) {
-        const result = parseRecurringForm(formData, names)
-        return typeof result === 'string' ? result : onSubmit(result)
+      const choiceField = formText(formData, kind === 'expense' ? 'category' : 'source')
+      if (kind === 'saving' && formText(formData, 'goalId') === NEW_GOAL) {
+        const goal = parseNewGoalFields(formData)
+        if (typeof goal === 'string') return goal
+        const result = parseRecurringForm(formData, { ...names, goals: new Map([...names.goals, [NEW_GOAL, goal.name]]) })
+        return typeof result === 'string' ? result : onSubmit(result, { kind: 'goal', input: goal })
       }
-      const newGoal = parseNewGoalFields(formData)
-      if (typeof newGoal === 'string') return newGoal
-      const result = parseRecurringForm(formData, { ...names, goals: new Map([...names.goals, [NEW_GOAL, newGoal.name]]) })
-      return typeof result === 'string' ? result : onSubmit(result, newGoal)
+      if (kind !== 'saving' && choiceField === 'debt' && formText(formData, 'debtId') === NEW_DEBT) {
+        const debt = parseNewDebtFields(formData, kind === 'expense' ? 'owe' : 'lent')
+        if (typeof debt === 'string') return debt
+        const result = parseRecurringForm(formData, { ...names, debts: new Map([...names.debts, [NEW_DEBT, debt.creditor]]) })
+        return typeof result === 'string' ? result : onSubmit(result, { kind: 'debt', input: debt })
+      }
+      const result = parseRecurringForm(formData, names)
+      return typeof result === 'string' ? result : onSubmit(result)
     }
     const error = await submit()
     if (error) {
@@ -103,6 +120,10 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
           goalName: get('goalName'),
           goalTarget: get('goalTarget'),
           goalDeadline: get('goalDeadline'),
+          debtPerson: get('debtPerson'),
+          debtAmount: get('debtAmount'),
+          debtStart: get('debtStart'),
+          debtDue: get('debtDue'),
         },
       }
     }
@@ -125,13 +146,22 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
             goalName: '',
             goalTarget: '',
             goalDeadline: '',
+            debtPerson: '',
+            debtAmount: '',
+            debtStart: '',
+            debtDue: '',
           }
         : null
   const isExpense = kind === 'expense'
   const isSaving = kind === 'saving'
   // Chỉ khoản đúng chiều: chi → khoản mình nợ, thu → khoản cho vay
   const debtChoices = debts.filter((d) => d.direction === (isExpense ? 'owe' : 'lent'))
-  const isDebt = !isSaving && choice === 'debt' && debtChoices.length > 0
+  const isDebt = !isSaving && choice === 'debt'
+  const debtCopy = DEBT_COPY[isExpense ? 'owe' : 'lent']
+  // Lựa chọn cũ không thuộc chiều hiện tại (vừa đổi chi ↔ thu) → về khoản đầu tiên, không có thì tạo mới
+  const selectedDebt =
+    debtChoice === NEW_DEBT || debtChoices.some((d) => d.id === debtChoice) ? debtChoice : (debtChoices[0]?.id ?? NEW_DEBT)
+  const isNewDebt = selectedDebt === NEW_DEBT
   // Khoản cũ có tên riêng (khác tên tự đặt) → vẫn hiện ô tên để không mất tên đó khi sửa
   const hasCustomName = initial !== undefined && initial.name !== recurringAutoName(initial, names)
   const showName = !isSaving && (choice === 'other' || hasCustomName)
@@ -242,8 +272,8 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
           onChange={setChoice}
           options={[
             ...REGULAR_EXPENSE_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c], icon: CATEGORY_ICONS[c] })),
-            // "Trả nợ" chỉ có khi đã có khoản nợ để gắn
-            ...(debtChoices.length > 0 ? [{ value: 'debt', label: CATEGORY_LABELS.debt, icon: CATEGORY_ICONS.debt }] : []),
+            // "Trả nợ": chọn khoản nợ có sẵn hoặc tạo mới ngay bên dưới
+            { value: 'debt', label: CATEGORY_LABELS.debt, icon: CATEGORY_ICONS.debt },
           ]}
         />
       ) : (
@@ -255,29 +285,70 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
           onChange={setChoice}
           options={[
             ...REGULAR_INCOME_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s], icon: SOURCE_ICONS[s] })),
-            ...(debtChoices.length > 0 ? [{ value: 'debt', label: SOURCE_LABELS.debt, icon: SOURCE_ICONS.debt }] : []),
+            { value: 'debt', label: SOURCE_LABELS.debt, icon: SOURCE_ICONS.debt },
           ]}
         />
       )}
 
       {isDebt && (
-        <div>
-          <label htmlFor={debtId} className="text-sm text-gray-600">
-            {isExpense ? 'Khoản nợ cần trả' : 'Khoản cho vay cần thu'}
-          </label>
-          <select id={debtId} name="debtId" defaultValue={fields?.debtId ?? ''} className={fieldClass}>
-            <option value="">{isExpense ? 'Chọn khoản nợ' : 'Chọn khoản cho vay'}</option>
-            {debtChoices.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-xs text-gray-500">
-            {isExpense
-              ? 'Mỗi tháng tự ghi một lần trả vào khoản nợ này, không vượt số còn nợ. Trả đủ thì tự dừng.'
-              : 'Mỗi tháng tự ghi một lần thu cho khoản cho vay này, không vượt số còn lại. Thu đủ thì tự dừng.'}
-          </p>
+        <div className="space-y-3">
+          <div>
+            {/* Ô ẩn theo state: select controlled bị form reset trả về mặc định trong DOM */}
+            <input type="hidden" name="debtId" value={selectedDebt} />
+            {debtChoices.length === 0 ? (
+              // Chưa có khoản nào đúng chiều: không cần ô chọn, tạo luôn khoản mới
+              <p className="text-sm text-gray-600">{isExpense ? 'Trả cho khoản nợ mới' : 'Thu cho khoản cho vay mới'}</p>
+            ) : (
+              <>
+                <label htmlFor={debtId} className="text-sm text-gray-600">
+                  {isExpense ? 'Khoản nợ cần trả' : 'Khoản cho vay cần thu'}
+                </label>
+                <select id={debtId} value={selectedDebt} onChange={(e) => setDebtChoice(e.target.value)} className={fieldClass}>
+                  {debtChoices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                  <option value={NEW_DEBT}>{isExpense ? '+ Tạo khoản nợ mới' : '+ Tạo khoản cho vay mới'}</option>
+                </select>
+              </>
+            )}
+            <p className="mt-1 text-xs text-gray-500">
+              {isExpense
+                ? 'Mỗi tháng tự ghi một lần trả vào khoản nợ này, không vượt số còn nợ. Trả đủ thì tự dừng.'
+                : 'Mỗi tháng tự ghi một lần thu cho khoản cho vay này, không vượt số còn lại. Thu đủ thì tự dừng.'}
+            </p>
+          </div>
+
+          {/* Khoản mới: lưu khoản định kỳ sẽ tạo luôn khoản này ở trang Nợ */}
+          {isNewDebt && (
+            <div className="grid items-start gap-3 rounded-lg border border-dashed border-gray-300 p-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor={debtPersonId} className="text-sm text-gray-600">
+                  {debtCopy.person}
+                </label>
+                <input id={debtPersonId} name="debtPerson" defaultValue={fields?.debtPerson ?? ''} className={fieldClass} />
+              </div>
+              <div>
+                <label htmlFor={debtAmountId} className="text-sm text-gray-600">
+                  {debtCopy.amount}
+                </label>
+                <AmountInput id={debtAmountId} name="debtAmount" min={1} step={1000} defaultValue={fields?.debtAmount ?? ''} className={fieldClass} />
+              </div>
+              <div>
+                <label htmlFor={debtStartId} className="text-sm text-gray-600">
+                  {debtCopy.startDate}
+                </label>
+                <DatePicker id={debtStartId} name="debtStart" defaultValue={fields?.debtStart || today} className="mt-1" />
+              </div>
+              <div>
+                <label htmlFor={debtDueId} className="text-sm text-gray-600">
+                  Hạn trả (không bắt buộc)
+                </label>
+                <DatePicker id={debtDueId} name="debtDue" defaultValue={fields?.debtDue ?? ''} className="mt-1" />
+              </div>
+            </div>
+          )}
         </div>
       )}
 

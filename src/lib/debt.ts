@@ -146,3 +146,20 @@ export function debtOptions(debts: readonly Debt[], transactions: readonly Trans
     return { id: debt.id, name: debt.creditor, direction: debt.direction, label: `${debt.creditor} (${status})` }
   })
 }
+
+/** Giá trị của lựa chọn "Tạo khoản … mới" trong ô chọn khoản nợ (form định kỳ trả / thu nợ) */
+export const NEW_DEBT = 'new'
+
+/**
+ * Khoản nợ / cho vay tạo ngay trong form định kỳ: các ô debtPerson / debtAmount / debtStart / debtDue.
+ * Dùng lại kiểm tra của form nợ để thông báo lỗi giống hệt trang Nợ.
+ */
+export function parseNewDebtFields(formData: FormData, direction: DebtDirection): DebtInput | string {
+  const debt = new FormData()
+  debt.set('direction', direction)
+  debt.set('creditor', formText(formData, 'debtPerson'))
+  debt.set('amount', formText(formData, 'debtAmount'))
+  debt.set('startDate', formText(formData, 'debtStart'))
+  debt.set('dueDate', formText(formData, 'debtDue'))
+  return parseDebtForm(debt)
+}
