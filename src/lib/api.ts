@@ -47,7 +47,7 @@ function fail(action: string, error: PostgrestError): never {
   // PGRST205: bảng không có trong schema → migration chưa chạy (lỗi cấu hình, không phải lỗi mạng).
   if (error.code === 'PGRST205') {
     throw new Error(
-      `${action} thất bại: database chưa có bảng. Chạy file supabase/migrations/*.sql trong Supabase → SQL Editor.`,
+      `${action} thất bại: database chưa có bảng. Chạy file supabase/migrations/20261204000000_init.sql trong Supabase → SQL Editor.`,
     )
   }
   // 42501: không có quyền — thiếu GRANT hoặc RLS chặn.

@@ -31,7 +31,7 @@ React 19 + React Compiler · Vite · TypeScript strict (`noUncheckedIndexedAcces
 
 ## Backend: Supabase
 - **Đăng nhập:** Supabase Auth (email + mật khẩu). Phiên đọc qua `useSyncExternalStore` (`src/lib/authStore.ts`); component chỉ biết interface `Auth` (`src/hooks/useAuth.ts`).
-- **Dữ liệu:** bảng `transactions`, `debts` (cột `direction`: `owe` mình nợ / `lent` cho vay), `recurring`, `budgets`, `savings_goals`, `goal_contributions` (Postgres) với **Row Level Security** — mỗi tài khoản chỉ đọc/ghi được dòng của mình. Schema: `supabase/migrations/`.
+- **Dữ liệu:** bảng `transactions`, `debts` (cột `direction`: `owe` mình nợ / `lent` cho vay), `recurring`, `budgets`, `savings_goals`, `goal_contributions` (Postgres) với **Row Level Security** — mỗi tài khoản chỉ đọc/ghi được dòng của mình. Schema: một file `supabase/migrations/20261204000000_init.sql`.
 - **Khóa xóa:** giao dịch sinh từ khoản định kỳ / khoản nợ / cho vay còn tồn tại không xóa được (policy RLS + `src/lib/locks.ts`); xóa nguồn thì xóa luôn các giao dịch đó (on delete cascade).
 - **Truy cập:** mọi lệnh gọi nằm trong `src/lib/api.ts`; dòng DB ↔ kiểu của app ở `src/lib/rows.ts` (có type guard).
 - **Tải dữ liệu:** `use()` + `<Suspense>` (`src/lib/userDataResource.ts`), lỗi thì `ErrorBoundary` hiện nút Thử lại.
@@ -40,7 +40,7 @@ React 19 + React Compiler · Vite · TypeScript strict (`noUncheckedIndexedAcces
 
 ### Cài đặt
 1. `cp .env.example .env.local` rồi điền URL + **publishable key** (Project Settings → API). Không dùng secret/service_role key.
-2. Tạo bảng: `npm run db:login` → `npm run db:link` → `npm run db:push` (xem mục **Migration bằng CLI** bên dưới). Hoặc chạy tay từng file trong `supabase/migrations/` theo thứ tự tên ở Supabase → **SQL Editor**.
+2. Tạo bảng: `npm run db:login` → `npm run db:link` → `npm run db:push` (xem mục **Migration bằng CLI** bên dưới). Hoặc dán cả file `supabase/migrations/20261204000000_init.sql` vào Supabase → **SQL Editor** rồi Run.
 3. Supabase → Authentication → **URL Configuration**: Site URL = địa chỉ app (dev: `http://localhost:5173`), thêm vào Redirect URLs.
 4. (Khi dev) Authentication → Sign In / Providers → Email: tắt **Confirm email** nếu không muốn xác nhận qua thư (SMTP mặc định của Supabase chỉ gửi vài thư mỗi giờ).
 
@@ -57,12 +57,13 @@ Supabase CLI đã có trong devDependencies (`npx supabase …`). Các lệnh:
 | `npm run db:push` | Chạy các migration chưa chạy lên Supabase |
 
 - Lệnh có `--remote` sẽ hỏi **mật khẩu database** (đặt lúc tạo project; quên thì Project Settings → Database → Reset password). Gõ khi được hỏi, hoặc `export SUPABASE_DB_PASSWORD=…` trong terminal — **không** ghi vào file trong repo.
-- Đang dùng SQL Editor (mạng chặn cổng 5432/6543 nên CLI treo ở "Initialising login role…"): chạy các file **chưa chạy** theo thứ tự tên, ví dụ `20261204032756_loans_and_goals.sql` rồi `20261204100000_lock_sourced_transactions.sql`, `20261204110000_cascade_source_transactions.sql`, `20261204120000_recurring_debt.sql`, `20261204130000_recurring_saving.sql`.
+- Đang dùng SQL Editor (mạng chặn cổng 5432/6543 nên CLI treo ở "Initialising login role…"): chạy file migration mới theo thứ tự tên.
 - Không sửa file migration đã chạy; muốn đổi schema thì tạo file mới bằng `db:new`.
-- **Đã chạy migration bằng SQL Editor trước đây?** Supabase chưa ghi lịch sử nên `db:push` sẽ chạy lại và lỗi "already exists". Đánh dấu một lần các file đã chạy tay:
+- **Tạo lại DB từ đầu** (xóa hết dữ liệu): bỏ comment khối "Tạo lại từ đầu" ở đầu file init, chạy cả file trong SQL Editor, rồi comment lại. Nếu dùng CLI, lịch sử migration trên Supabase còn tên các file cũ đã gộp → dọn một lần:
   ```sh
-  npx supabase migration repair --status applied 20261204000000 20261204000100 20261204000200 --remote
-  npm run db:status   # cả 3 dòng có cột Remote là xong
+  npx supabase migration repair --status reverted 20261204000100 20261204000200 20261204032756 20261204100000 20261204110000 20261204120000 20261204130000 --remote
+  npx supabase migration repair --status applied 20261204000000 --remote
+  npm run db:status   # chỉ còn một dòng 20261204000000
   ```
 
 ### Test
