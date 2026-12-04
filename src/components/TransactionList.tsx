@@ -1,4 +1,5 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { Lock, Pencil, Trash2 } from 'lucide-react'
+import { deleteLockReason } from '../lib/locks'
 import { startTransition, useOptimistic, useState } from 'react'
 import { formatDayHeading, formatVND } from '../lib/format'
 import { transactionLabel } from '../lib/labels'
@@ -57,6 +58,7 @@ export function TransactionList({ transactions, onDelete, onEdit, emptyMessage, 
             <ul className="divide-y divide-gray-100 px-4">
               {group.items.map((tx) => {
                 const label = transactionLabel(tx, debtNames)
+                const lock = deleteLockReason(tx)
                 return (
                   <li key={tx.id}>
                     <TransactionRow
@@ -73,7 +75,13 @@ export function TransactionList({ transactions, onDelete, onEdit, emptyMessage, 
                           >
                             <Pencil size={15} aria-hidden="true" />
                           </button>
-                          {/* <form action> tự chạy trong transition → được phép gọi optimistic update */}
+                          {lock ? (
+                            // Không phải nút: không có thao tác. Lý do đọc được bằng chuột (title) và trình đọc màn hình.
+                            <span role="img" aria-label={`Không xóa được: ${lock}`} title={lock} className="grid size-8 cursor-help place-items-center text-gray-300">
+                              <Lock size={15} aria-hidden="true" />
+                            </span>
+                          ) : (
+                          /* <form action> tự chạy trong transition → được phép gọi optimistic update */
                           <form
                             action={async () => {
                               removeOptimistic(tx.id)
@@ -88,6 +96,7 @@ export function TransactionList({ transactions, onDelete, onEdit, emptyMessage, 
                               <Trash2 size={16} aria-hidden="true" />
                             </button>
                           </form>
+                          )}
                         </div>
                       }
                     />

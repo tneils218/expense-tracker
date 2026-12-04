@@ -184,6 +184,31 @@ describe('<App />', () => {
     expect(await screen.findByText(/chưa tạo được giao dịch: Tạo giao dịch định kỳ thất bại/)).toBeInTheDocument()
   })
 
+  it('lần trả nợ không xóa được khi khoản nợ còn; xóa khoản nợ thì xóa được', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    await user.type(screen.getByLabelText('Nợ ai'), 'Nam')
+    await user.type(screen.getByLabelText('Số tiền nợ (VND)'), '300000')
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản nợ' }))
+    await user.click(await screen.findByRole('button', { name: 'Trả hết' }))
+    await screen.findByText('Đã trả xong')
+
+    await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
+    expect(await screen.findByRole('img', { name: /^Không xóa được: Là lần trả của một khoản nợ/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Xóa Trả nợ Nam/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    await user.click(screen.getByRole('button', { name: 'Xóa khoản nợ Nam' }))
+    await screen.findByText(/Chưa có khoản nợ nào/)
+
+    await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
+    await user.click(await screen.findByRole('button', { name: /^Xóa Trả nợ/ }))
+    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
+  })
+
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
     fakeFailures.nextFetch = true
     const user = userEvent.setup()

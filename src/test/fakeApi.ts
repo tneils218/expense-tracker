@@ -1,6 +1,8 @@
 // Bản giả của src/lib/api.ts cho test (vi.mock) — mỗi người dùng một "bảng" trong bộ nhớ,
 // giống RLS: chỉ thấy dữ liệu của người đang đăng nhập.
 import type { AppliedRecurring, UserData } from '../lib/api'
+import { isDebtLinked } from '../lib/debt'
+import { deleteLockReason } from '../lib/locks'
 import { dueOccurrences } from '../lib/recurring'
 import { getAuthState } from '../lib/authStore'
 import type { Budget } from '../types/budget'
@@ -65,6 +67,9 @@ export async function updateTransaction(id: string, input: TransactionInput): Pr
 export async function deleteTransaction(id: string): Promise<void> {
   await network()
   const data = mine()
+  // Giống policy RLS: giao dịch còn nguồn không xóa được
+  const tx = data.transactions.find((t) => t.id === id)
+  if (tx && deleteLockReason(tx)) throw new Error('Không xóa được giao dịch: giao dịch thuộc khoản định kỳ hoặc khoản nợ còn tồn tại. Xóa khoản đó trước.')
   data.transactions = data.transactions.filter((t) => t.id !== id)
 }
 
@@ -87,6 +92,8 @@ export async function deleteDebt(id: string): Promise<void> {
   await network()
   const data = mine()
   data.debts = data.debts.filter((d) => d.id !== id)
+  // on delete set null
+  data.transactions = data.transactions.map((t) => (isDebtLinked(t) && t.debtId === id ? { ...t, debtId: null } : t))
 }
 
 export async function insertRecurring(input: RecurringInput): Promise<Recurring> {

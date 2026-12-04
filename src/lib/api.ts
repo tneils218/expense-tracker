@@ -96,8 +96,12 @@ export async function updateTransaction(id: string, input: TransactionInput): Pr
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
-  const { error } = await supabase.from('transactions').delete().eq('id', id)
+  // RLS chặn xóa không báo lỗi mà chỉ xóa 0 dòng → lấy lại dòng đã xóa để biết có xóa thật không.
+  const { data, error } = await supabase.from('transactions').delete().eq('id', id).select('id')
   if (error) fail('Xóa giao dịch', error)
+  if (data.length === 0) {
+    throw new Error('Không xóa được giao dịch: giao dịch thuộc khoản định kỳ hoặc khoản nợ còn tồn tại. Xóa khoản đó trước.')
+  }
 }
 
 export async function insertDebt(input: DebtInput): Promise<Debt> {
