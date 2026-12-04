@@ -1,0 +1,200 @@
+// Bản giả của src/lib/api.ts cho test (vi.mock) — mỗi người dùng một "bảng" trong bộ nhớ,
+// giống RLS: chỉ thấy dữ liệu của người đang đăng nhập.
+import type { AppliedRecurring, UserData } from '../lib/api'
+import { dueOccurrences } from '../lib/recurring'
+import { getAuthState } from '../lib/authStore'
+import type { Budget } from '../types/budget'
+import type { Debt, DebtInput } from '../types/debt'
+import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
+import type { Recurring, RecurringInput } from '../types/recurring'
+import type { RegularExpenseCategory, Transaction, TransactionInput } from '../types/transaction'
+
+const db = new Map<string, UserData>()
+// Chờ một nhịp như gọi mạng thật. Promise resolve ngay (microtask) có thể xong khi act() của
+// user-event còn chạy → React xếp việc render lại vào hàng đợi của act và không bao giờ chạy.
+const network = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/** Đặt true để lần gọi fetchUserData kế tiếp ném lỗi (giả lập mất mạng) */
+export const fakeFailures = { nextFetch: false }
+
+function mine(): UserData {
+  const auth = getAuthState()
+  if (auth.status !== 'signedIn') throw new Error('Chưa đăng nhập')
+  let data = db.get(auth.user.id)
+  if (!data) {
+    data = { transactions: [], debts: [], recurring: [], budgets: [], goals: [], contributions: [] }
+    db.set(auth.user.id, data)
+  }
+  return data
+}
+
+export async function fetchUserData(): Promise<UserData> {
+  await network()
+  if (fakeFailures.nextFetch) {
+    fakeFailures.nextFetch = false
+    throw new Error('Tải giao dịch thất bại. Kiểm tra kết nối mạng rồi thử lại.')
+  }
+  const data = mine()
+  return {
+    transactions: [...data.transactions],
+    debts: [...data.debts],
+    recurring: [...data.recurring],
+    budgets: [...data.budgets],
+    goals: [...data.goals],
+    contributions: [...data.contributions],
+  }
+}
+
+export async function insertTransaction(input: TransactionInput): Promise<Transaction> {
+  await network()
+  const tx = { ...input, id: crypto.randomUUID() }
+  mine().transactions.unshift(tx)
+  return tx
+}
+
+export async function updateTransaction(id: string, input: TransactionInput): Promise<Transaction> {
+  await network()
+  const data = mine()
+  const old = data.transactions.find((t) => t.id === id)
+  if (!old) throw new Error('Không tìm thấy giao dịch')
+  // Giống DB: sửa không đụng tới liên kết khoản định kỳ
+  const tx: Transaction = { ...input, id, ...(old.recurringId ? { recurringId: old.recurringId } : {}) }
+  data.transactions = data.transactions.map((t) => (t.id === id ? tx : t))
+  return tx
+}
+
+export async function deleteTransaction(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  data.transactions = data.transactions.filter((t) => t.id !== id)
+}
+
+export async function insertDebt(input: DebtInput): Promise<Debt> {
+  await network()
+  const debt = { ...input, id: crypto.randomUUID() }
+  mine().debts.push(debt)
+  return debt
+}
+
+export async function updateDebt(id: string, input: DebtInput): Promise<Debt> {
+  await network()
+  const data = mine()
+  const debt = { ...input, id }
+  data.debts = data.debts.map((d) => (d.id === id ? debt : d))
+  return debt
+}
+
+export async function deleteDebt(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  data.debts = data.debts.filter((d) => d.id !== id)
+}
+
+export async function insertRecurring(input: RecurringInput): Promise<Recurring> {
+  await network()
+  const rule: Recurring = { ...input, id: crypto.randomUUID(), lastPeriod: null, active: true }
+  mine().recurring.push(rule)
+  return rule
+}
+
+export async function updateRecurring(id: string, patch: { active: boolean; lastPeriod: string | null }): Promise<Recurring> {
+  await network()
+  const data = mine()
+  const rule = data.recurring.find((r) => r.id === id)
+  if (!rule) throw new Error('Không tìm thấy khoản định kỳ')
+  const updated = { ...rule, ...patch }
+  data.recurring = data.recurring.map((r) => (r.id === id ? updated : r))
+  return updated
+}
+
+export async function editRecurring(id: string, input: RecurringInput): Promise<Recurring> {
+  await network()
+  const data = mine()
+  const old = data.recurring.find((r) => r.id === id)
+  if (!old) throw new Error('Không tìm thấy khoản định kỳ')
+  const rule: Recurring = { ...input, id, active: old.active, lastPeriod: old.lastPeriod }
+  data.recurring = data.recurring.map((r) => (r.id === id ? rule : r))
+  return rule
+}
+
+export async function deleteRecurring(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  data.recurring = data.recurring.filter((r) => r.id !== id)
+  // on delete set null
+  data.transactions = data.transactions.map((t) => {
+    if (t.recurringId !== id) return t
+    const { recurringId: _drop, ...rest } = t
+    return rest
+  })
+}
+
+export async function applyRecurring(rule: Recurring, today: string): Promise<AppliedRecurring> {
+  const due = dueOccurrences(rule, today)
+  const last = due.at(-1)
+  if (!last) return { rule, created: [] }
+  await network()
+  const created = due.map((occ) => {
+    const base = { id: crypto.randomUUID(), amount: rule.amount, date: occ.date, note: rule.name, recurringId: rule.id }
+    return rule.kind === 'income'
+      ? { ...base, kind: 'income' as const, source: rule.source }
+      : { ...base, kind: 'expense' as const, category: rule.category }
+  })
+  mine().transactions.unshift(...created)
+  return { rule: await updateRecurring(rule.id, { active: rule.active, lastPeriod: last.period }), created }
+}
+
+export async function saveBudget(category: RegularExpenseCategory, amount: number): Promise<Budget> {
+  await network()
+  const data = mine()
+  const old = data.budgets.find((b) => b.category === category)
+  const budget = { id: old?.id ?? crypto.randomUUID(), category, amount }
+  data.budgets = [...data.budgets.filter((b) => b.category !== category), budget]
+  return budget
+}
+
+export async function deleteBudget(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  data.budgets = data.budgets.filter((b) => b.id !== id)
+}
+
+export async function insertGoal(input: SavingsGoalInput): Promise<SavingsGoal> {
+  await network()
+  const goal = { ...input, id: crypto.randomUUID() }
+  mine().goals.push(goal)
+  return goal
+}
+
+export async function updateGoal(id: string, input: SavingsGoalInput): Promise<SavingsGoal> {
+  await network()
+  const data = mine()
+  const goal = { ...input, id }
+  data.goals = data.goals.map((g) => (g.id === id ? goal : g))
+  return goal
+}
+
+export async function deleteGoal(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  data.goals = data.goals.filter((g) => g.id !== id)
+  // on delete cascade
+  data.contributions = data.contributions.filter((c) => c.goalId !== id)
+}
+
+export async function insertContribution(input: GoalContributionInput): Promise<GoalContribution> {
+  await network()
+  const contribution = { ...input, id: crypto.randomUUID() }
+  mine().contributions.unshift(contribution)
+  return contribution
+}
+
+export async function deleteContribution(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  data.contributions = data.contributions.filter((c) => c.id !== id)
+}
+
+export function resetFakeApi(): void {
+  db.clear()
+  fakeFailures.nextFetch = false
+}

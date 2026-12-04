@@ -1,0 +1,124 @@
+import type { Recurring } from '../types/recurring'
+import {
+  dueOccurrences,
+  nextOccurrence,
+  parseRecurringForm,
+  recurringTotals,
+  resumedLastPeriod,
+  scheduledDate,
+  sortRecurring,
+} from './recurring'
+
+const rule = (over: Partial<Recurring> = {}): Recurring =>
+  ({
+    id: 'r1',
+    name: 'Tiền nhà',
+    kind: 'expense',
+    category: 'housing',
+    amount: 5_000_000,
+    dayOfMonth: 5,
+    startMonth: '2026-10',
+    lastPeriod: null,
+    active: true,
+    ...over,
+  }) as Recurring
+// `as` an toàn trong test: các override chỉ đổi field chung, không phá union.
+
+const form = (fields: Record<string, string>) => {
+  const fd = new FormData()
+  for (const [k, v] of Object.entries(fields)) fd.set(k, v)
+  return fd
+}
+
+describe('scheduledDate', () => {
+  it('giữ ngày khi tháng đủ dài, kẹp về cuối tháng khi thiếu', () => {
+    expect(scheduledDate('2026-12', 5)).toBe('2026-12-05')
+    expect(scheduledDate('2026-11', 31)).toBe('2026-11-30')
+    expect(scheduledDate('2027-02', 31)).toBe('2027-02-28')
+    expect(scheduledDate('2028-02', 30)).toBe('2028-02-29')
+  })
+})
+
+describe('dueOccurrences', () => {
+  it('tạo bù từ tháng bắt đầu tới hôm nay, bỏ tháng chưa tới ngày', () => {
+    expect(dueOccurrences(rule(), '2026-12-04')).toEqual([
+      { period: '2026-10', date: '2026-10-05' },
+      { period: '2026-11', date: '2026-11-05' },
+    ])
+    expect(dueOccurrences(rule(), '2026-12-05').map((o) => o.period)).toEqual(['2026-10', '2026-11', '2026-12'])
+  })
+
+  it('bắt đầu sau lastPeriod; đã tạo đủ thì rỗng', () => {
+    expect(dueOccurrences(rule({ lastPeriod: '2026-11' }), '2026-12-10')).toEqual([{ period: '2026-12', date: '2026-12-05' }])
+    expect(dueOccurrences(rule({ lastPeriod: '2026-12' }), '2026-12-31')).toEqual([])
+  })
+
+  it('tạm dừng hoặc chưa đến tháng bắt đầu → rỗng', () => {
+    expect(dueOccurrences(rule({ active: false }), '2026-12-31')).toEqual([])
+    expect(dueOccurrences(rule({ startMonth: '2027-01' }), '2026-12-31')).toEqual([])
+  })
+
+  it('lastPeriod trước tháng bắt đầu thì vẫn tính từ tháng bắt đầu', () => {
+    expect(dueOccurrences(rule({ lastPeriod: '2026-01', startMonth: '2026-12' }), '2026-12-05')).toEqual([
+      { period: '2026-12', date: '2026-12-05' },
+    ])
+  })
+})
+
+describe('nextOccurrence', () => {
+  it('ngày đến hạn kế tiếp sau hôm nay', () => {
+    expect(nextOccurrence(rule({ lastPeriod: '2026-11' }), '2026-12-04')).toBe('2026-12-05')
+    expect(nextOccurrence(rule({ lastPeriod: '2026-12' }), '2026-12-05')).toBe('2027-01-05')
+    expect(nextOccurrence(rule({ startMonth: '2027-03' }), '2026-12-05')).toBe('2027-03-05')
+    expect(nextOccurrence(rule({ active: false }), '2026-12-05')).toBeNull()
+  })
+})
+
+describe('resumedLastPeriod', () => {
+  it('bỏ qua các tháng tạm dừng, giữ tháng này', () => {
+    expect(resumedLastPeriod(rule({ lastPeriod: '2026-08' }), '2026-12-10')).toBe('2026-11')
+    expect(resumedLastPeriod(rule({ lastPeriod: '2026-12' }), '2026-12-10')).toBe('2026-12')
+    expect(resumedLastPeriod(rule({ startMonth: '2027-02' }), '2026-12-10')).toBeNull()
+  })
+})
+
+describe('recurringTotals / sortRecurring', () => {
+  const salary = rule({ id: 'r2', kind: 'income', source: 'salary', name: 'Lương', amount: 20_000_000, dayOfMonth: 1 } as Partial<Recurring>)
+  const paused = rule({ id: 'r3', active: false, amount: 1, dayOfMonth: 1 })
+
+  it('chỉ cộng khoản đang chạy', () => {
+    expect(recurringTotals([rule(), salary, paused])).toEqual({ income: 20_000_000, expense: 5_000_000, net: 15_000_000 })
+  })
+
+  it('đang chạy trước, rồi theo ngày', () => {
+    expect(sortRecurring([paused, rule(), salary]).map((r) => r.id)).toEqual(['r2', 'r1', 'r3'])
+  })
+})
+
+describe('parseRecurringForm', () => {
+  const valid = { kind: 'expense', name: 'Internet', amount: '250000', startDate: '2026-12-10', category: 'housing' }
+
+  it('form hợp lệ → RecurringInput', () => {
+    expect(parseRecurringForm(form(valid))).toEqual({
+      kind: 'expense',
+      category: 'housing',
+      name: 'Internet',
+      amount: 250000,
+      dayOfMonth: 10,
+      startMonth: '2026-12',
+    })
+    expect(parseRecurringForm(form({ ...valid, kind: 'income', source: 'salary', note: 'chuyển khoản' }))).toMatchObject({
+      kind: 'income',
+      source: 'salary',
+      note: 'chuyển khoản',
+    })
+  })
+
+  it('báo lỗi rõ ràng', () => {
+    expect(parseRecurringForm(form({ ...valid, name: ' ' }))).toMatch(/Nhập tên/)
+    expect(parseRecurringForm(form({ ...valid, amount: '0' }))).toBe('Số tiền phải lớn hơn 0')
+    // DatePicker gửi '' khi ngày gõ sai
+    expect(parseRecurringForm(form({ ...valid, startDate: '' }))).toMatch(/Ngày bắt đầu không hợp lệ/)
+    expect(parseRecurringForm(form({ ...valid, category: 'debt' }))).toBe('Chọn danh mục')
+  })
+})

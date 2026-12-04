@@ -1,0 +1,385 @@
+import { startTransition, Suspense, use, useState } from 'react'
+import { AppLayout } from './components/AppLayout'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { useAuth } from './hooks/useAuth'
+import { useRoute } from './hooks/useRoute'
+import {
+  applyRecurring,
+  deleteBudget,
+  deleteContribution,
+  deleteGoal,
+  deleteDebt,
+  deleteRecurring,
+  deleteTransaction,
+  insertContribution,
+  insertDebt,
+  insertGoal,
+  insertRecurring,
+  insertTransaction,
+  editRecurring,
+  saveBudget,
+  updateDebt,
+  updateGoal,
+  updateRecurring,
+  updateTransaction,
+} from './lib/api'
+import { isDebtLinked } from './lib/debt'
+import { todayISO } from './lib/format'
+import { resumedLastPeriod } from './lib/recurring'
+import { colorTransition, focusRing } from './lib/styles'
+import { invalidateUserData, loadUserData } from './lib/userDataResource'
+import { DashboardPage } from './pages/DashboardPage'
+import { DebtsPage } from './pages/DebtsPage'
+import { ExpensesPage } from './pages/ExpensesPage'
+import { LoginPage } from './pages/LoginPage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { BudgetsPage } from './pages/BudgetsPage'
+import { RecurringPage } from './pages/RecurringPage'
+import { SavingsPage } from './pages/SavingsPage'
+import type { User } from './types/auth'
+import type { DebtInput } from './types/debt'
+import type { GoalContributionInput, SavingsGoalInput } from './types/goal'
+import type { Recurring, RecurringInput } from './types/recurring'
+import type { RegularExpenseCategory, Transaction, TransactionInput } from './types/transaction'
+
+export default function App() {
+  const auth = useAuth()
+  const { state } = auth
+
+  if (state.status === 'loading') {
+    return <p className="flex min-h-dvh items-center justify-center text-gray-500">Đang tải…</p>
+  }
+  // Chưa đăng nhập: mọi đường dẫn đều hiện trang đăng nhập, URL giữ nguyên
+  // → đăng nhập xong người dùng ở đúng trang họ định vào.
+  if (state.status === 'signedOut') return <LoginPage auth={auth} />
+
+  const { user } = state
+  const logout = async () => {
+    await auth.logout()
+    invalidateUserData(user.id)
+  }
+  // key = user.id: đổi tài khoản thì mount lại toàn bộ, state của người trước không sót lại.
+  return <AuthedApp key={user.id} user={user} onLogout={logout} />
+}
+
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Có lỗi xảy ra, vui lòng thử lại.')
+
+function AuthedApp({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
+  const route = useRoute()
+  return (
+    <AppLayout user={user} current={route} onLogout={onLogout}>
+      <ErrorBoundary
+        onReset={() => invalidateUserData(user.id)}
+        fallback={(error, retry) => (
+          <div role="alert" className="space-y-3 rounded-xl border border-gray-200 bg-surface p-4">
+            <p className="font-medium">Không tải được dữ liệu.</p>
+            <p className="text-sm text-gray-600">{error.message}</p>
+            <button
+              type="button"
+              onClick={retry}
+              className={`rounded bg-accent px-4 py-2 font-medium text-on-accent hover:bg-accent-hover ${colorTransition} ${focusRing}`}
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
+      >
+        <Suspense fallback={<p className="py-10 text-center text-gray-500">Đang tải dữ liệu…</p>}>
+          <UserDataApp userId={user.id} route={route} />
+        </Suspense>
+      </ErrorBoundary>
+    </AppLayout>
+  )
+}
+
+function UserDataApp({ userId, route }: { userId: string; route: ReturnType<typeof useRoute> }) {
+  // use() đọc promise đã cache; lần đầu thì "treo" cho Suspense hiện chữ Đang tải.
+  const initial = use(loadUserData(userId))
+  const [transactions, setTransactions] = useState(initial.transactions)
+  const [debts, setDebts] = useState(initial.debts)
+  const [recurring, setRecurring] = useState(initial.recurring)
+  const [budgets, setBudgets] = useState(initial.budgets)
+  const [goals, setGoals] = useState(initial.goals)
+  const [contributions, setContributions] = useState(initial.contributions)
+  const [error, setError] = useState<string | null>(null)
+
+  const debtNames = new Map(debts.map((d) => [d.id, d.creditor]))
+
+  // Mẫu chung: gọi server → thành công mới cập nhật state.
+  // Cập nhật sau `await` phải bọc startTransition để vẫn thuộc transition của form action.
+  const handleAdd = async (input: TransactionInput) => {
+    try {
+      const tx = await insertTransaction(input)
+      startTransition(() => setTransactions((prev) => [tx, ...prev]))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteTransaction(id)
+      startTransition(() => setTransactions((prev) => prev.filter((tx) => tx.id !== id)))
+    } catch (e) {
+      // useOptimistic tự trả dòng về chỗ cũ khi transition kết thúc mà state thật không đổi.
+      setError(errorMessage(e))
+    }
+  }
+
+  const handleUpdateTransaction = async (id: string, input: TransactionInput) => {
+    try {
+      const tx = await updateTransaction(id, input)
+      startTransition(() => setTransactions((prev) => prev.map((t) => (t.id === id ? tx : t))))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleUpdateDebt = async (id: string, input: DebtInput) => {
+    try {
+      const debt = await updateDebt(id, input)
+      startTransition(() => setDebts((prev) => prev.map((d) => (d.id === id ? debt : d))))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleSaveBudget = async (category: RegularExpenseCategory, amount: number) => {
+    try {
+      const budget = await saveBudget(category, amount)
+      startTransition(() => setBudgets((prev) => [...prev.filter((b) => b.category !== category), budget]))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleAddGoal = async (input: SavingsGoalInput) => {
+    try {
+      const goal = await insertGoal(input)
+      startTransition(() => setGoals((prev) => [...prev, goal]))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleEditGoal = async (id: string, input: SavingsGoalInput) => {
+    try {
+      const goal = await updateGoal(id, input)
+      startTransition(() => setGoals((prev) => prev.map((g) => (g.id === id ? goal : g))))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleDeleteGoal = async (id: string) => {
+    try {
+      await deleteGoal(id)
+      startTransition(() => {
+        setGoals((prev) => prev.filter((g) => g.id !== id))
+        // DB xóa luôn lịch sử góp (on delete cascade) → làm y như vậy ở state.
+        setContributions((prev) => prev.filter((c) => c.goalId !== id))
+      })
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  const handleContribute = async (input: GoalContributionInput) => {
+    try {
+      const contribution = await insertContribution(input)
+      startTransition(() => setContributions((prev) => [contribution, ...prev]))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleDeleteContribution = async (id: string) => {
+    try {
+      await deleteContribution(id)
+      startTransition(() => setContributions((prev) => prev.filter((c) => c.id !== id)))
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  const handleRemoveBudget = async (id: string) => {
+    try {
+      await deleteBudget(id)
+      startTransition(() => setBudgets((prev) => prev.filter((b) => b.id !== id)))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleAddDebt = async (input: DebtInput) => {
+    try {
+      const debt = await insertDebt(input)
+      startTransition(() => setDebts((prev) => [...prev, debt]))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleDeleteDebt = async (id: string) => {
+    try {
+      await deleteDebt(id)
+      startTransition(() => {
+        setDebts((prev) => prev.filter((d) => d.id !== id))
+        // DB đặt debt_id = null cho các lần đã trả (on delete set null) → làm y như vậy ở state.
+        setTransactions((prev) =>
+          prev.map((tx) => (isDebtLinked(tx) && tx.debtId === id ? { ...tx, debtId: null } : tx)),
+        )
+      })
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  /** Thêm giao dịch vừa tạo từ khoản định kỳ, giữ thứ tự mới nhất trước */
+  const addCreated = (created: readonly Transaction[]) => {
+    if (created.length > 0) setTransactions((prev) => [...created, ...prev].sort((a, b) => b.date.localeCompare(a.date)))
+  }
+  const replaceRule = (rule: Recurring) => setRecurring((prev) => prev.map((r) => (r.id === rule.id ? rule : r)))
+
+  const handleAddRecurring = async (input: RecurringInput) => {
+    try {
+      const rule = await insertRecurring(input)
+      // Ghi ngay các tháng đã đến hạn. Lỗi ở bước này không mất khoản vừa lưu: lần mở app sau sẽ ghi bù.
+      const applied = await applyRecurring(rule, todayISO()).catch(() => ({ rule, created: [] }))
+      startTransition(() => {
+        setRecurring((prev) => [...prev, applied.rule])
+        addCreated(applied.created)
+      })
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleToggleRecurring = async (rule: Recurring) => {
+    try {
+      const today = todayISO()
+      // Tiếp tục: dời mốc lastPeriod để không ghi bù các tháng đã tạm dừng.
+      const updated = await updateRecurring(rule.id, {
+        active: !rule.active,
+        lastPeriod: rule.active ? rule.lastPeriod : resumedLastPeriod(rule, today),
+      })
+      const applied = updated.active ? await applyRecurring(updated, today) : { rule: updated, created: [] }
+      startTransition(() => {
+        replaceRule(applied.rule)
+        addCreated(applied.created)
+      })
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  const handleEditRecurring = async (id: string, input: RecurringInput) => {
+    try {
+      const updated = await editRecurring(id, input)
+      // Dời tháng bắt đầu về trước → có thể phát sinh tháng đến hạn mới; lỗi ở đây để lần mở sau ghi bù
+      const applied = await applyRecurring(updated, todayISO()).catch(() => ({ rule: updated, created: [] }))
+      startTransition(() => {
+        replaceRule(applied.rule)
+        addCreated(applied.created)
+      })
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  const handleDeleteRecurring = async (id: string) => {
+    try {
+      await deleteRecurring(id)
+      startTransition(() => {
+        setRecurring((prev) => prev.filter((r) => r.id !== id))
+        // DB đặt recurring_id = null (on delete set null); giao dịch đã ghi vẫn giữ.
+        setTransactions((prev) =>
+          prev.map((tx) => {
+            if (tx.recurringId !== id) return tx
+            const { recurringId: _removed, ...rest } = tx
+            return rest
+          }),
+        )
+      })
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  const page = (() => {
+    switch (route) {
+      case 'dashboard':
+        return <DashboardPage transactions={transactions} debts={debts} debtNames={debtNames} budgets={budgets} />
+      case 'expenses':
+        return (
+          <ExpensesPage
+            transactions={transactions}
+            debtNames={debtNames}
+            onAdd={handleAdd}
+            onDelete={handleDelete}
+            onEdit={handleUpdateTransaction}
+          />
+        )
+      case 'debts':
+        return (
+          <DebtsPage
+            debts={debts}
+            transactions={transactions}
+            onAddDebt={handleAddDebt}
+            onDeleteDebt={handleDeleteDebt}
+            onEditDebt={handleUpdateDebt}
+            onPay={handleAdd}
+          />
+        )
+      case 'recurring':
+        return (
+          <RecurringPage rules={recurring} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
+        )
+      case 'budgets':
+        return <BudgetsPage budgets={budgets} transactions={transactions} onSave={handleSaveBudget} onRemove={handleRemoveBudget} />
+      case 'savings':
+        return (
+          <SavingsPage
+            goals={goals}
+            contributions={contributions}
+            onAddGoal={handleAddGoal}
+            onEditGoal={handleEditGoal}
+            onDeleteGoal={handleDeleteGoal}
+            onContribute={handleContribute}
+            onDeleteContribution={handleDeleteContribution}
+          />
+        )
+      case null:
+        return <NotFoundPage />
+      default: {
+        const unreachable: never = route
+        return unreachable
+      }
+    }
+  })()
+
+  return (
+    <>
+      {error && (
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-expense/30 bg-surface p-3 text-sm">
+          <span className="text-expense">{error}</span>
+          <button type="button" onClick={() => setError(null)} className={`rounded px-1 text-gray-500 ${focusRing}`}>
+            Đóng
+          </button>
+        </div>
+      )}
+      {page}
+    </>
+  )
+}

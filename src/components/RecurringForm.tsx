@@ -1,0 +1,173 @@
+import { useActionState, useId, useState } from 'react'
+import { todayISO } from '../lib/format'
+import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
+import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
+import { parseRecurringForm, scheduledDate } from '../lib/recurring'
+import { colorTransition, fieldClass, focusRing } from '../lib/styles'
+import { formText } from '../lib/transactionForm'
+import type { Recurring, RecurringInput } from '../types/recurring'
+import { REGULAR_EXPENSE_CATEGORIES, REGULAR_INCOME_SOURCES } from '../types/transaction'
+import { AmountInput } from './AmountInput'
+import { ChoiceChips } from './ChoiceChips'
+import { DatePicker } from './DatePicker'
+
+type Kind = RecurringInput['kind']
+
+interface RawFields {
+  name: string
+  amount: string
+  startDate: string
+  note: string
+  choice: string
+}
+
+type FormState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; fields: RawFields }
+
+interface Props {
+  /** Lưu khoản định kỳ; trả về thông báo lỗi hoặc null */
+  onSubmit: (input: RecurringInput) => Promise<string | null>
+  /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi" */
+  initial?: Recurring
+}
+
+const KINDS: readonly { value: Kind; label: string }[] = [
+  { value: 'expense', label: 'Khoản chi' },
+  { value: 'income', label: 'Khoản thu' },
+]
+
+export function RecurringForm({ onSubmit, initial }: Props) {
+  const [kind, setKind] = useState<Kind>(initial?.kind ?? 'expense')
+  const amountId = useId()
+  const startId = useId()
+  const today = todayISO()
+
+  const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
+    const result = parseRecurringForm(formData)
+    const error = typeof result === 'string' ? result : await onSubmit(result)
+    if (error) {
+      const get = (name: string) => formText(formData, name)
+      return {
+        status: 'error',
+        message: error,
+        fields: {
+          name: get('name'),
+          amount: get('amount'),
+          startDate: get('startDate'),
+          note: get('note'),
+          choice: get(kind === 'expense' ? 'category' : 'source'),
+        },
+      }
+    }
+    return { status: 'success' }
+  }, { status: 'idle' })
+
+  const fields: RawFields | null =
+    state.status === 'error'
+      ? state.fields
+      : initial
+        ? {
+            name: initial.name,
+            amount: String(initial.amount),
+            // Ghép lại "ngày bắt đầu" từ tháng bắt đầu + ngày trong tháng
+            startDate: scheduledDate(initial.startMonth, initial.dayOfMonth),
+            note: initial.note ?? '',
+            choice: initial.kind === 'income' ? initial.source : initial.category,
+          }
+        : null
+  const isExpense = kind === 'expense'
+
+  return (
+    <form action={formAction} className="space-y-5" noValidate>
+      <fieldset>
+        <legend className="sr-only">Loại khoản định kỳ</legend>
+        <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1">
+          {KINDS.map((k) => (
+            <label
+              key={k.value}
+              className={`cursor-pointer rounded-md py-2 text-center text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${colorTransition} ${
+                kind === k.value ? 'bg-surface text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'
+              }`}
+            >
+              <input
+                type="radio"
+                name="kind"
+                value={k.value}
+                checked={kind === k.value}
+                onChange={() => setKind(k.value)}
+                className="sr-only"
+              />
+              {k.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-sm text-gray-600">Tên khoản</span>
+          <input
+            name="name"
+            placeholder={isExpense ? 'Ví dụ: Tiền nhà' : 'Ví dụ: Lương công ty'}
+            defaultValue={fields?.name ?? ''}
+            className={fieldClass}
+          />
+        </label>
+        <div>
+          <label htmlFor={amountId} className="text-sm text-gray-600">
+            Số tiền mỗi tháng (VND)
+          </label>
+          <AmountInput id={amountId} name="amount" min={1} step={1000} defaultValue={fields?.amount ?? ''} className={fieldClass} />
+        </div>
+      </div>
+
+      {isExpense ? (
+        <ChoiceChips
+          key="category"
+          legend="Danh mục"
+          name="category"
+          defaultValue={fields?.choice}
+          options={REGULAR_EXPENSE_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c], icon: CATEGORY_ICONS[c] }))}
+        />
+      ) : (
+        <ChoiceChips
+          key="source"
+          legend="Nguồn thu"
+          name="source"
+          defaultValue={fields?.choice}
+          options={REGULAR_INCOME_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s], icon: SOURCE_ICONS[s] }))}
+        />
+      )}
+
+      {/* Một ô ngày thay cho "ngày trong tháng" + "tháng bắt đầu": ngày → lặp lại, tháng → bắt đầu */}
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={startId} className="text-sm text-gray-600">
+            Ngày bắt đầu
+          </label>
+          <DatePicker id={startId} name="startDate" defaultValue={fields?.startDate ?? today} className="mt-1" />
+          <p className="mt-1 text-xs text-gray-500">
+            Lặp lại vào ngày này hằng tháng (tháng thiếu ngày thì ghi ngày cuối tháng). Các tháng đã qua được ghi ngay.
+          </p>
+        </div>
+        <label className="block">
+          <span className="text-sm text-gray-600">Ghi chú</span>
+          <input name="note" placeholder="Không bắt buộc" defaultValue={fields?.note ?? ''} className={fieldClass} />
+        </label>
+      </div>
+
+      {state.status === 'error' && (
+        <p role="alert" className="text-sm text-expense">
+          {state.message}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={isPending}
+        className={`w-full rounded-lg bg-accent px-4 py-2.5 font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50 ${colorTransition} ${focusRing}`}
+      >
+        {isPending ? 'Đang lưu…' : initial ? 'Lưu thay đổi' : isExpense ? 'Thêm khoản chi định kỳ' : 'Thêm khoản thu định kỳ'}
+      </button>
+    </form>
+  )
+}
