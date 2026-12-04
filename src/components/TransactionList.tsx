@@ -170,15 +170,10 @@ export function TransactionList({
         const headingId = `day-${group.date}`
         return (
           <section key={group.date} aria-labelledby={headingId} className="rounded-xl border border-gray-200 bg-surface">
-            {/* Tiêu đề ngày + tổng thu − chi − để dành của ngày */}
-            <header className="flex items-baseline justify-between gap-3 border-b border-gray-100 px-4 py-2.5">
+            <header className="border-b border-gray-100 px-4 py-2.5">
               <h3 id={headingId} className="text-sm font-semibold text-gray-700">
                 {formatDayHeading(group.date)}
               </h3>
-              <span className="text-sm tabular-nums text-gray-500">
-                {group.net >= 0 ? '+' : '−'}
-                {formatVND(Math.abs(group.net))}
-              </span>
             </header>
             <ul className="divide-y divide-gray-100 px-4">
               {group.items.map((item) => {

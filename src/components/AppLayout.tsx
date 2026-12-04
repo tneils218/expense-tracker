@@ -12,7 +12,7 @@ interface Props {
   children: ReactNode
 }
 
-const NAV: readonly RouteName[] = ['dashboard', 'expenses', 'budgets', 'savings', 'debts', 'recurring']
+const NAV: readonly RouteName[] = ['dashboard', 'expenses', 'history', 'budgets', 'savings', 'debts', 'recurring']
 
 export function AppLayout({ user, current, onLogout, children }: Props) {
   return (
@@ -28,7 +28,7 @@ export function AppLayout({ user, current, onLogout, children }: Props) {
             Quản lý chi tiêu
           </Link>
 
-          {/* Mobile: 6 mục không vừa một hàng → cuộn ngang (ẩn thanh cuộn), tràn sát mép màn hình */}
+          {/* Mobile: 7 mục không vừa một hàng → cuộn ngang (ẩn thanh cuộn), tràn sát mép màn hình */}
           <nav
             aria-label="Trang"
             className="order-last -mx-4 -mb-px w-[calc(100%+2rem)] overflow-x-auto px-4 [scrollbar-width:none] sm:order-none sm:mx-0 sm:w-auto sm:px-0"

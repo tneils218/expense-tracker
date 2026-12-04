@@ -1,6 +1,7 @@
 export const ROUTES = {
   dashboard: '/',
   expenses: '/chi-tieu',
+  history: '/lich-su',
   debts: '/no',
   recurring: '/dinh-ky',
   budgets: '/ngan-sach',
@@ -13,6 +14,7 @@ export type RoutePath = (typeof ROUTES)[RouteName]
 export const ROUTE_LABELS: Record<RouteName, string> = {
   dashboard: 'Tổng quan',
   expenses: 'Chi tiêu',
+  history: 'Lịch sử',
   debts: 'Nợ',
   recurring: 'Định kỳ',
   budgets: 'Ngân sách',

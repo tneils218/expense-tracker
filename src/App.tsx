@@ -35,6 +35,7 @@ import { invalidateUserData, loadUserData } from './lib/userDataResource'
 import { DashboardPage } from './pages/DashboardPage'
 import { DebtsPage } from './pages/DebtsPage'
 import { ExpensesPage } from './pages/ExpensesPage'
+import { HistoryPage } from './pages/HistoryPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { BudgetsPage } from './pages/BudgetsPage'
@@ -443,6 +444,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
+  const debtRemaining = new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))
   const page = (() => {
     switch (route) {
       case 'dashboard':
@@ -458,9 +460,23 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             onDelete={handleDeleteTransaction}
             onUpdateContribution={handleUpdateContribution}
             onDeleteContribution={handleDeleteContribution}
-            debtRemaining={new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))}
+            debtRemaining={debtRemaining}
             contributions={contributions}
             goalNames={goalNames}
+          />
+        )
+      case 'history':
+        return (
+          <HistoryPage
+            transactions={transactions}
+            contributions={contributions}
+            debtNames={debtNames}
+            goalNames={goalNames}
+            debtRemaining={debtRemaining}
+            onUpdate={handleUpdateTransaction}
+            onDelete={handleDeleteTransaction}
+            onUpdateContribution={handleUpdateContribution}
+            onDeleteContribution={handleDeleteContribution}
           />
         )
       case 'debts':

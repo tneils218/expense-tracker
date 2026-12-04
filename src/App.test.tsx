@@ -163,9 +163,16 @@ describe('<App />', () => {
     expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−0 ₫')
     expect(screen.getByText('Để dành').nextElementSibling).toHaveTextContent('−4.000.000 ₫')
     expect(screen.getByText('Số dư').nextElementSibling).toHaveTextContent('−4.000.000 ₫')
-    // Lọc "Tiết kiệm" chỉ còn các lần góp / rút
+    // Trang Lịch sử: đủ dòng, lọc "Tiết kiệm" chỉ còn các lần góp / rút
+    await user.click(screen.getByRole('link', { name: 'Xem toàn bộ lịch sử (2)' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Lịch sử giao dịch' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Lịch sử', current: 'page' })).toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('Lọc theo danh mục'), 'saving')
+    expect(screen.getByRole('heading', { name: '2 giao dịch' })).toBeInTheDocument()
     expect(screen.getByText('Góp vào Laptop')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Lọc theo danh mục'), 'expense:food')
+    expect(screen.getByRole('heading', { name: '0 giao dịch' })).toBeInTheDocument()
+    expect(screen.getByText(/Không có giao dịch khớp bộ lọc/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     await user.click(screen.getByRole('button', { name: 'Xóa mục tiêu Laptop' }))

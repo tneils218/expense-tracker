@@ -159,7 +159,7 @@ export function DashboardPage({ transactions, contributions, debts, debtNames, b
           <SpendingTrendChart current={current} previous={previous} days={daysInMonth(month)} />
         </Panel>
 
-        <Panel id="recent" title="Giao dịch gần đây" action={<Link href={ROUTES.expenses} className={linkClass}>Xem tất cả</Link>}>
+        <Panel id="recent" title="Giao dịch gần đây" action={<Link href={ROUTES.history} className={linkClass}>Xem tất cả</Link>}>
           {recent.length === 0 ? (
             <p className="text-sm text-gray-500">
               Chưa có giao dịch nào.{' '}

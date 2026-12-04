@@ -1,13 +1,13 @@
 import { CalendarClock } from 'lucide-react'
-import { Filters } from '../components/Filters'
+import { Link } from '../components/Link'
 import { SummaryCards } from '../components/SummaryCards'
 import { TransactionForm } from '../components/TransactionForm'
 import { TransactionList } from '../components/TransactionList'
-import { useUrlFilters } from '../hooks/useUrlFilters'
-import { availableMonths, filterContributions, filterTransactions } from '../lib/filter'
-import { monthLabel } from '../lib/dashboard'
-import { toMonthKey, todayISO } from '../lib/format'
+import { todayISO } from '../lib/format'
+import { recentEntries } from '../lib/ledger'
 import { upcomingThisMonth } from '../lib/recurring'
+import { ROUTES } from '../lib/routes'
+import { focusRing } from '../lib/styles'
 import { summarize } from '../lib/summary'
 import type { EntryPatch } from '../lib/api'
 import type { GoalContribution } from '../types/goal'
@@ -34,6 +34,9 @@ interface Props {
   onDeleteContribution: (id: string) => Promise<string | null>
 }
 
+/** Số dòng mới nhất hiện ở trang Chi tiêu */
+const RECENT_LIMIT = 10
+
 export function ExpensesPage({
   transactions,
   recurring,
@@ -47,27 +50,21 @@ export function ExpensesPage({
   onUpdateContribution,
   onDeleteContribution,
 }: Props) {
-  // Bộ lọc chỉ thuộc trang này → hook đặt ở đây, không cần đưa lên App.
-  const [filters, setFilters] = useUrlFilters()
-  const filtered = filterTransactions(transactions, filters)
-  const filteredContributions = filterContributions(contributions, filters)
-  const scope = filters.month ? `Số liệu ${monthLabel(filters.month).toLowerCase()}` : 'Số liệu mọi thời gian'
   const today = todayISO()
   // Khoản định kỳ chỉ thành giao dịch vào đúng ngày → nói rõ phần chưa được tính, tránh tưởng số dư bị sai
-  const upcoming = !filters.month || filters.month === toMonthKey(today) ? upcomingThisMonth(recurring, today) : []
-  const emptyMessage =
-    transactions.length === 0 && contributions.length === 0
-      ? 'Chưa có giao dịch nào. Thêm khoản thu hoặc chi đầu tiên bằng form ở trên.'
-      : 'Không có giao dịch khớp bộ lọc. Đổi tháng, danh mục hoặc xóa bộ lọc.'
+  const upcoming = upcomingThisMonth(recurring, today)
+  // Trang này chỉ hiện vài dòng mới nhất; đầy đủ + bộ lọc ở trang Lịch sử
+  const recent = recentEntries(transactions, contributions, RECENT_LIMIT)
+  const total = transactions.length + contributions.length
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <title>Chi tiêu · Quản lý chi tiêu</title>
       <div>
         <h1 className="text-2xl font-bold">Chi tiêu</h1>
-        <p className="text-gray-600">{scope}</p>
+        <p className="text-gray-600">Số liệu mọi thời gian</p>
       </div>
-      <SummaryCards summary={summarize(filtered, filteredContributions)} />
+      <SummaryCards summary={summarize(transactions, contributions)} />
       {upcoming.length > 0 && (
         <p className="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-600">
           <CalendarClock size={18} aria-hidden="true" className="shrink-0 text-gray-400" />
@@ -76,13 +73,19 @@ export function ExpensesPage({
       )}
       <TransactionForm onSubmit={onAdd} />
       <section aria-labelledby="tx-heading" className="space-y-3">
-        <h2 id="tx-heading" className="text-lg font-semibold">
-          Giao dịch
-        </h2>
-        <Filters value={filters} months={availableMonths(transactions, contributions)} onChange={setFilters} />
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="tx-heading" className="text-lg font-semibold">
+            Giao dịch gần đây
+          </h2>
+          {total > 0 && (
+            <Link href={ROUTES.history} className={`rounded text-sm font-medium text-accent underline-offset-2 hover:underline ${focusRing}`}>
+              Xem toàn bộ lịch sử ({total})
+            </Link>
+          )}
+        </div>
         <TransactionList
-          transactions={filtered}
-          contributions={filteredContributions}
+          transactions={recent.transactions}
+          contributions={recent.contributions}
           goalNames={goalNames}
           allContributions={contributions}
           onUpdate={onUpdate}
@@ -90,7 +93,7 @@ export function ExpensesPage({
           onUpdateContribution={onUpdateContribution}
           onDeleteContribution={onDeleteContribution}
           debtRemaining={debtRemaining}
-          emptyMessage={emptyMessage}
+          emptyMessage="Chưa có giao dịch nào. Thêm khoản thu hoặc chi đầu tiên bằng form ở trên."
           debtNames={debtNames}
         />
       </section>
