@@ -3,7 +3,7 @@ import { useOptimistic, useSyncExternalStore } from 'react'
 import { debtProgress, debtsOf, sortDebts, summarizeDebts } from '../lib/debt'
 import { formatVND, todayISO } from '../lib/format'
 import { navigate, subscribeUrl } from '../lib/history'
-import { isRecurringDebt } from '../lib/recurring'
+import { autoPlanOf, isRecurringDebt } from '../lib/recurring'
 import { DEBT_COPY } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
 import { DEBT_DIRECTIONS, type Debt, type DebtDirection, type DebtInput } from '../types/debt'
@@ -21,6 +21,8 @@ interface Props {
   onDeleteDebt: (id: string) => Promise<void>
   onEditDebt: (id: string, input: DebtInput) => Promise<string | null>
   onPay: (input: DebtLinkedInput) => Promise<string | null>
+  /** Hoãn kỳ tới / bỏ hoãn của khoản tự trả / thu */
+  onSkip: (rule: Recurring, skip: boolean) => Promise<void>
 }
 
 // Tab nằm trên URL (?loai=cho-vay) → tải lại trang / gửi link vẫn mở đúng tab
@@ -39,7 +41,7 @@ function selectDirection(direction: DebtDirection) {
   navigate(`${window.location.pathname}${query ? `?${query}` : ''}`, { replace: true })
 }
 
-export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteDebt, onEditDebt, onPay }: Props) {
+export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteDebt, onEditDebt, onPay, onSkip }: Props) {
   const direction = useSyncExternalStore(subscribeUrl, getDirection, () => 'owe' as const)
   const copy = DEBT_COPY[direction]
   const [optimisticDebts, removeOptimistic] = useOptimistic(debts, (state, id: string) =>
@@ -142,12 +144,17 @@ export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteD
         <p className="rounded-xl border border-dashed border-gray-300 px-4 py-6 text-center text-gray-500">{copy.empty}</p>
       ) : (
         <ul className="space-y-3">
-          {sorted.map((debt) => (
+          {sorted.map((debt) => {
+            const progress = debtProgress(debt, transactions, today)
+            return (
             <li key={debt.id}>
               <DebtCard
                 debt={debt}
-                progress={debtProgress(debt, transactions, today)}
-                autoPlans={recurring.filter((r) => r.active && isRecurringDebt(r) && r.debtId === debt.id)}
+                progress={progress}
+                autoPlans={recurring
+                  .filter((r) => r.active && isRecurringDebt(r) && r.debtId === debt.id)
+                  .map((r) => autoPlanOf(r, progress.remaining, transactions, today))}
+                onSkip={onSkip}
                 onPay={onPay}
                 onEdit={(input) => onEditDebt(debt.id, input)}
                 onDelete={async () => {
@@ -156,7 +163,8 @@ export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteD
                 }}
               />
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </div>

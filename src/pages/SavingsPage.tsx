@@ -4,6 +4,7 @@ import { formatVND, todayISO } from '../lib/format'
 import { contributionsOf, goalProgress, sortGoals, summarizeGoals } from '../lib/goals'
 import { focusRing } from '../lib/styles'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
+import { autoPlanOf } from '../lib/recurring'
 import type { Recurring } from '../types/recurring'
 import { GoalCard } from '../components/GoalCard'
 import { GoalForm } from '../components/GoalForm'
@@ -18,9 +19,11 @@ interface Props {
   onDeleteGoal: (id: string) => Promise<void>
   onContribute: (input: GoalContributionInput) => Promise<string | null>
   onDeleteContribution: (id: string) => Promise<void>
+  /** Hoãn kỳ tới / bỏ hoãn của khoản tự góp */
+  onSkip: (rule: Recurring, skip: boolean) => Promise<void>
 }
 
-export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onDeleteContribution }: Props) {
+export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onDeleteContribution, onSkip }: Props) {
   const [optimisticGoals, removeOptimistic] = useOptimistic(goals, (state, id: string) => state.filter((g) => g.id !== id))
 
   const today = todayISO()
@@ -76,13 +79,18 @@ export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEdit
         </p>
       ) : (
         <ul className="space-y-3">
-          {sorted.map((goal) => (
+          {sorted.map((goal) => {
+            const progress = goalProgress(goal, contributions, today)
+            return (
             <li key={goal.id}>
               <GoalCard
                 goal={goal}
-                progress={goalProgress(goal, contributions, today)}
+                progress={progress}
                 history={contributionsOf(goal.id, contributions)}
-                autoPlans={recurring.filter((r) => r.active && r.kind === 'saving' && r.goalId === goal.id)}
+                autoPlans={recurring
+                  .filter((r) => r.active && r.kind === 'saving' && r.goalId === goal.id)
+                  .map((r) => autoPlanOf(r, progress.remaining, contributions, today))}
+                onSkip={onSkip}
                 onContribute={onContribute}
                 onDeleteContribution={onDeleteContribution}
                 onEdit={(input) => onEditGoal(goal.id, input)}
@@ -92,7 +100,8 @@ export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEdit
                 }}
               />
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </div>

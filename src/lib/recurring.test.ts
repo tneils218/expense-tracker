@@ -11,6 +11,10 @@ import {
   recurringAutoName,
   ruleRemaining,
   upcomingThisMonth,
+  payoffEstimate,
+  skippedDates,
+  skippedLastPeriod,
+  unskippedLastPeriod,
 } from './recurring'
 
 const rule = (over: Partial<Recurring> = {}): Recurring =>
@@ -247,5 +251,57 @@ describe('recurringAutoName', () => {
   it('form "Trả nợ" tự đặt tên theo khoản nợ', () => {
     const fd = form({ kind: 'expense', amount: '2000000', startDate: '2026-12-01', category: 'debt', debtId: 'd1' })
     expect(parseRecurringForm(fd, { debts: new Map([['d1', 'VPBank']]) })).toMatchObject({ name: 'Trả nợ VPBank' })
+  })
+})
+
+describe('hoãn kỳ', () => {
+  // Trả nợ ngày 25, hôm nay 04/12, tháng 11 đã ghi
+  const debtRule = rule({ dayOfMonth: 25, startMonth: '2026-11', lastPeriod: '2026-11' })
+  const today = '2026-12-04'
+
+  it('hoãn kỳ tới → kỳ đó coi như đã xử lý, lần tới dời sang tháng sau', () => {
+    expect(skippedLastPeriod(debtRule, today)).toBe('2026-12')
+    const skipped = { ...debtRule, lastPeriod: '2026-12' }
+    expect(nextOccurrence(skipped, today)).toBe('2027-01-25')
+    expect(dueOccurrences(skipped, '2026-12-25')).toEqual([])
+    expect(skippedDates(skipped, [], today)).toEqual(['2026-12-25'])
+    // Hoãn thêm một kỳ nữa
+    expect(skippedLastPeriod(skipped, today)).toBe('2027-01')
+    expect(skippedDates({ ...debtRule, lastPeriod: '2027-01' }, [], today)).toEqual(['2026-12-25', '2027-01-25'])
+  })
+
+  it('tháng này đã ghi rồi → hoãn kỳ của tháng sau', () => {
+    expect(skippedLastPeriod(rule({ dayOfMonth: 1, startMonth: '2026-11', lastPeriod: '2026-12' }), today)).toBe('2027-01')
+  })
+
+  it('bỏ hoãn: lùi một tháng, không lùi quá tháng bắt đầu', () => {
+    expect(unskippedLastPeriod({ ...debtRule, lastPeriod: '2026-12' })).toBe('2026-11')
+    expect(unskippedLastPeriod(rule({ startMonth: '2026-12', lastPeriod: '2026-12' }))).toBeNull()
+  })
+
+  it('không nhầm là hoãn khi tháng đó đã có lần ghi (đổi ngày lặp lại sau khi ghi)', () => {
+    const edited = rule({ id: 'r1', dayOfMonth: 25, startMonth: '2026-11', lastPeriod: '2026-12' })
+    expect(skippedDates(edited, [{ recurringId: 'r1', date: '2026-12-02' }], today)).toEqual([])
+    expect(skippedDates(edited, [{ recurringId: 'khac', date: '2026-12-02' }], today)).toEqual(['2026-12-25'])
+  })
+
+  it('tạm dừng thì không hoãn được', () => {
+    expect(skippedLastPeriod({ ...debtRule, active: false }, today)).toBeNull()
+  })
+})
+
+describe('payoffEstimate', () => {
+  const debtRule = rule({ amount: 5_000_000, dayOfMonth: 25, startMonth: '2026-11', lastPeriod: '2026-11' })
+  it('còn 60tr, mỗi tháng 5tr → 12 lần, lần cuối 25/11/2027', () => {
+    expect(payoffEstimate(debtRule, 60_000_000, '2026-12-04')).toEqual({ count: 12, date: '2027-11-25' })
+  })
+  it('lẻ thì làm tròn lên; hoãn một kỳ thì dời một tháng', () => {
+    expect(payoffEstimate(debtRule, 12_000_000, '2026-12-04')).toEqual({ count: 3, date: '2027-02-25' })
+    expect(payoffEstimate({ ...debtRule, lastPeriod: '2026-12' }, 12_000_000, '2026-12-04')).toEqual({ count: 3, date: '2027-03-25' })
+  })
+  it('đã đủ, khoản thường hoặc tạm dừng → null', () => {
+    expect(payoffEstimate(debtRule, 0, '2026-12-04')).toBeNull()
+    expect(payoffEstimate(debtRule, null, '2026-12-04')).toBeNull()
+    expect(payoffEstimate({ ...debtRule, active: false }, 5, '2026-12-04')).toBeNull()
   })
 })

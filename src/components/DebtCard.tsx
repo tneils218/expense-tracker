@@ -7,10 +7,13 @@ import { colorTransition, controlClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import type { Debt, DebtInput } from '../types/debt'
 import type { DebtLinkedInput } from '../types/transaction'
+import type { AutoPlan } from '../lib/recurring'
+import type { Recurring } from '../types/recurring'
 import { AmountInput } from './AmountInput'
 import { DatePicker } from './DatePicker'
 import { DebtForm } from './DebtForm'
 import { EditDialog } from './EditDialog'
+import { PlanSchedule } from './PlanSchedule'
 
 type PayState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; amount: string; date: string }
 
@@ -23,7 +26,9 @@ interface Props {
   /** Lưu bản sửa khoản nợ; trả về thông báo lỗi hoặc null */
   onEdit: (input: DebtInput) => Promise<string | null>
   /** Khoản định kỳ đang tự trả / thu cho khoản này */
-  autoPlans?: readonly { id: string; amount: number; dayOfMonth: number }[]
+  autoPlans?: readonly AutoPlan[]
+  /** Hoãn kỳ tới (skip = true) / bỏ hoãn (false) của một khoản định kỳ */
+  onSkip?: (rule: Recurring, skip: boolean) => Promise<void>
 }
 
 /** Huy hiệu trạng thái: luôn có icon + chữ, không chỉ dựa vào màu. */
@@ -54,7 +59,7 @@ function StatusBadge({ progress, doneLabel }: { progress: DebtProgress; doneLabe
   return null
 }
 
-export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = [] }: Props) {
+export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = [], onSkip = async () => {} }: Props) {
   const [editing, setEditing] = useState(false)
   const copy = DEBT_COPY[debt.direction]
   const [state, payAction, isPending] = useActionState<PayState, FormData>(async (_prev, formData) => {
@@ -101,11 +106,16 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = 
           {debt.note && <p className="truncate text-sm text-gray-600">{debt.note}</p>}
           {!progress.isPaidOff &&
             autoPlans.map((plan) => (
-              <p key={plan.id} className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-600">
-                <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
-                {debt.direction === 'lent' ? 'Tự thu' : 'Tự trả'}{' '}
-                <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.amount)}</span> ngày {plan.dayOfMonth} hằng tháng
-              </p>
+              <div key={plan.rule.id} className="mt-0.5 space-y-0.5 text-sm text-gray-600">
+                <p className="flex items-center gap-1.5">
+                  <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
+                  {debt.direction === 'lent' ? 'Tự thu' : 'Tự trả'}{' '}
+                  <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.rule.amount)}</span> ngày {plan.rule.dayOfMonth} hằng tháng
+                </p>
+                <div className="space-y-0.5 pl-5">
+                  <PlanSchedule plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
+                </div>
+              </div>
             ))}
         </div>
         <button

@@ -6,14 +6,18 @@ import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
 import type { DebtOption } from '../lib/debt'
 import type { GoalOption } from '../lib/goals'
+import type { AutoPlan } from '../lib/recurring'
 import type { NewTarget, Recurring, RecurringInput } from '../types/recurring'
 import { EditDialog } from './EditDialog'
+import { PlanSchedule } from './PlanSchedule'
 import { RecurringForm } from './RecurringForm'
 
 interface Props {
   rule: Recurring
-  /** Ngày tạo giao dịch tiếp theo; null khi tạm dừng */
-  next: string | null
+  /** Lịch đã tính: lần tới (null khi tạm dừng), kỳ đang hoãn, dự kiến xong */
+  plan: AutoPlan
+  /** Hoãn kỳ tới (true) / bỏ hoãn (false) */
+  onSkip: (skip: boolean) => Promise<void>
   onToggle: () => Promise<void>
   onDelete: () => Promise<void>
   /** Lưu bản sửa; trả về thông báo lỗi hoặc null */
@@ -32,7 +36,8 @@ const iconButton = `grid size-8 shrink-0 place-items-center sm:size-9 rounded-fu
 /** Một khoản định kỳ: icon, tên, lịch, số tiền có dấu, nút tạm dừng/tiếp tục và xóa. */
 export function RecurringItem({
   rule,
-  next,
+  plan,
+  onSkip,
   onToggle,
   onDelete,
   onEdit,
@@ -62,6 +67,7 @@ export function RecurringItem({
   const group = targetName && targetName !== rule.name ? `${look.group} ${targetName}` : look.group
   // Tên tự đặt ("Nhà ở", "Trả nợ VPBank") trùng dòng phụ → dòng phụ chỉ còn lịch
   const schedule = group === rule.name ? `Ngày ${rule.dayOfMonth} hằng tháng` : `${group}, ngày ${rule.dayOfMonth} hằng tháng`
+  const { next } = plan
   const status = next ? `Lần tới: ${formatDate(next)}` : settled ? look.done : 'Đang tạm dừng'
   const amountText = `${look.sign}${formatVND(rule.amount)}`
   const amountColor = look.color
@@ -87,6 +93,11 @@ export function RecurringItem({
           {schedule}
         </p>
         <p className="text-sm text-gray-500">{status}</p>
+        {rule.active && (
+          <div className="space-y-0.5 text-sm text-gray-500">
+            <PlanSchedule plan={plan} subject={rule.name} onSkip={onSkip} />
+          </div>
+        )}
       </div>
       <span className={`hidden shrink-0 font-medium tabular-nums sm:block ${amountColor}`}>{amountText}</span>
       <button

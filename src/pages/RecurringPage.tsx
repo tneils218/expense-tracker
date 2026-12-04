@@ -5,7 +5,7 @@ import { RecurringItem } from '../components/RecurringItem'
 import { formatVND, todayISO } from '../lib/format'
 import { debtOptions } from '../lib/debt'
 import { goalOptions } from '../lib/goals'
-import { isRecurringDebt, nextOccurrence, recurringTotals, ruleRemaining, sortRecurring } from '../lib/recurring'
+import { autoPlanOf, isRecurringDebt, recurringTotals, ruleRemaining, sortRecurring } from '../lib/recurring'
 import { focusRing } from '../lib/styles'
 import type { Debt } from '../types/debt'
 import type { GoalContribution, SavingsGoal } from '../types/goal'
@@ -23,11 +23,13 @@ interface Props {
   /** `newTarget`: form chọn "+ Tạo … mới" → App tạo mục tiêu / khoản nợ trước rồi mới tạo khoản định kỳ */
   onAdd: (input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
   onToggle: (rule: Recurring) => Promise<void>
+  /** Hoãn kỳ tới / bỏ hoãn */
+  onSkip: (rule: Recurring, skip: boolean) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onEdit: (id: string, input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
 }
 
-export function RecurringPage({ rules, debts, transactions, goals, contributions, onAdd, onToggle, onDelete, onEdit }: Props) {
+export function RecurringPage({ rules, debts, transactions, goals, contributions, onAdd, onToggle, onSkip, onDelete, onEdit }: Props) {
   const [optimisticRules, removeOptimistic] = useOptimistic(rules, (state, id: string) => state.filter((r) => r.id !== id))
   const today = todayISO()
   const totals = recurringTotals(optimisticRules)
@@ -103,7 +105,8 @@ export function RecurringPage({ rules, debts, transactions, goals, contributions
               <li key={rule.id}>
                 <RecurringItem
                   rule={rule}
-                  next={nextOccurrence(rule, today)}
+                  plan={autoPlanOf(rule, ruleRemaining(rule, ctx, today), rule.kind === 'saving' ? contributions : transactions, today)}
+                  onSkip={(skip) => onSkip(rule, skip)}
                   targetName={targetName(rule)}
                   settled={!rule.active && ruleRemaining(rule, ctx, today) === 0}
                   debtOptions={options}

@@ -5,9 +5,12 @@ import { formatDate, formatVND, todayISO } from '../lib/format'
 import { colorTransition, controlClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
+import type { AutoPlan } from '../lib/recurring'
+import type { Recurring } from '../types/recurring'
 import { AmountInput } from './AmountInput'
 import { DatePicker } from './DatePicker'
 import { EditDialog } from './EditDialog'
+import { PlanSchedule } from './PlanSchedule'
 import { GoalForm } from './GoalForm'
 
 type ContributeState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; amount: string; date: string }
@@ -23,7 +26,9 @@ interface Props {
   onEdit: (input: SavingsGoalInput) => Promise<string | null>
   onDelete: () => Promise<void>
   /** Khoản định kỳ đang tự góp cho mục tiêu này */
-  autoPlans?: readonly { id: string; amount: number; dayOfMonth: number }[]
+  autoPlans?: readonly AutoPlan[]
+  /** Hoãn kỳ tới (skip = true) / bỏ hoãn (false) của một khoản định kỳ */
+  onSkip?: (rule: Recurring, skip: boolean) => Promise<void>
 }
 
 /** Huy hiệu trạng thái: luôn có icon + chữ, không chỉ dựa vào màu. */
@@ -53,7 +58,7 @@ function StatusBadge({ progress }: { progress: GoalProgress }) {
   return null
 }
 
-export function GoalCard({ goal, progress, history, onContribute, onDeleteContribution, onEdit, onDelete, autoPlans = [] }: Props) {
+export function GoalCard({ goal, progress, history, onContribute, onDeleteContribution, onEdit, onDelete, autoPlans = [], onSkip = async () => {} }: Props) {
   const [editing, setEditing] = useState(false)
   const [state, contributeAction, isPending] = useActionState<ContributeState, FormData>(async (_prev, formData) => {
     const result = parseContributionForm(formData, goal.id, progress.saved)
@@ -94,10 +99,15 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
           {goal.note && <p className="truncate text-sm text-gray-600">{goal.note}</p>}
           {!progress.isReached &&
             autoPlans.map((plan) => (
-              <p key={plan.id} className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-600">
-                <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
-                Tự góp <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.amount)}</span> ngày {plan.dayOfMonth} hằng tháng
-              </p>
+              <div key={plan.rule.id} className="mt-0.5 space-y-0.5 text-sm text-gray-600">
+                <p className="flex items-center gap-1.5">
+                  <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
+                  Tự góp <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.rule.amount)}</span> ngày {plan.rule.dayOfMonth} hằng tháng
+                </p>
+                <div className="space-y-0.5 pl-5">
+                  <PlanSchedule plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
+                </div>
+              </div>
             ))}
         </div>
         <button

@@ -338,6 +338,38 @@ describe('<App />', () => {
     expect(screen.getByText('Đã thu đủ')).toBeInTheDocument()
   })
 
+  it('trả nợ định kỳ: hiện ngày dự kiến trả xong, hoãn kỳ tới thì dời một tháng, bỏ hoãn thì trở lại', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Trả nợ' }))
+    await user.type(screen.getByLabelText('Nợ ai'), 'Ngọc')
+    await user.type(screen.getByLabelText('Số tiền nợ (VND)'), '60000000')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '5000000')
+    // Bắt đầu ngày 1 tháng sau → chưa ghi lần nào, 12 lần
+    const month = (n: number) => addMonths(toMonthKey(todayISO()), n).split('-').reverse().join('/')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), `01/${month(1)}`)
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
+    await screen.findByRole('button', { name: 'Xóa Trả nợ Ngọc' })
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    const card = await screen.findByRole('article', { name: 'Ngọc' })
+    expect(within(card).getByText(`01/${month(12)}`)).toBeInTheDocument()
+    expect(within(card).getByText(/còn 12 lần/)).toBeInTheDocument()
+
+    await user.click(within(card).getByRole('button', { name: `Hoãn kỳ 01/${month(1)} của Trả nợ Ngọc` }))
+    expect(await within(card).findByText(new RegExp(`Đã hoãn kỳ 01/${month(1)}`))).toBeInTheDocument()
+    expect(within(card).getByText(`01/${month(13)}`)).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: `Hoãn thêm kỳ 01/${month(2)} của Trả nợ Ngọc` })).toBeInTheDocument()
+
+    await user.click(within(card).getByRole('button', { name: `Bỏ hoãn kỳ 01/${month(1)} của Trả nợ Ngọc` }))
+    expect(await within(card).findByText(`01/${month(12)}`)).toBeInTheDocument()
+    expect(within(card).queryByText(/Đã hoãn/)).not.toBeInTheDocument()
+  })
+
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
     fakeFailures.nextFetch = true
     const user = userEvent.setup()

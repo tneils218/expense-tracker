@@ -43,15 +43,70 @@ export function dueOccurrences(rule: Recurring, today: string): Occurrence[] {
   return result
 }
 
-/** Ngày sẽ tạo giao dịch tiếp theo (sau hôm nay); tạm dừng → null. */
-export function nextOccurrence(rule: Recurring, today: string): string | null {
+/** Tháng của lần ghi tiếp theo (sau hôm nay, đã tính các kỳ hoãn); tạm dừng → null. */
+export function nextPeriod(rule: Recurring, today: string): string | null {
   if (!rule.active) return null
   let period = firstPendingPeriod(rule)
   const thisMonth = toMonthKey(today)
   if (period < thisMonth) period = thisMonth
-  let date = scheduledDate(period, rule.dayOfMonth)
-  if (date <= today) date = scheduledDate(addMonths(period, 1), rule.dayOfMonth)
-  return date
+  return scheduledDate(period, rule.dayOfMonth) <= today ? addMonths(period, 1) : period
+}
+
+/** Ngày sẽ tạo giao dịch tiếp theo (sau hôm nay); tạm dừng → null. */
+export function nextOccurrence(rule: Recurring, today: string): string | null {
+  const period = nextPeriod(rule, today)
+  return period === null ? null : scheduledDate(period, rule.dayOfMonth)
+}
+
+/**
+ * Hoãn kỳ tới: coi kỳ đó như đã xử lý (lastPeriod = tháng đó) → app không ghi, lịch dời sang tháng sau.
+ * Bấm nhiều lần thì hoãn tiếp các kỳ sau. null nếu khoản đang tạm dừng.
+ */
+export function skippedLastPeriod(rule: Recurring, today: string): string | null {
+  return nextPeriod(rule, today)
+}
+
+/** Bỏ hoãn kỳ hoãn gần nhất: lùi lastPeriod một tháng (không lùi quá tháng bắt đầu). */
+export function unskippedLastPeriod(rule: Recurring): string | null {
+  if (rule.lastPeriod === null) return null
+  const previous = addMonths(rule.lastPeriod, -1)
+  return previous < rule.startMonth ? null : previous
+}
+
+/**
+ * Các kỳ đang hoãn (ngày dự kiến, cũ → mới): kỳ đã đánh dấu xử lý nhưng chưa tới ngày và chưa có lần ghi nào.
+ * App chỉ ghi khi đã tới ngày, nên lastPeriod ở tương lai chỉ có thể là do hoãn.
+ * `records`: giao dịch / lần góp đã ghi (để không nhầm khi đổi ngày lặp lại sau khi đã ghi tháng này).
+ */
+export function skippedDates(rule: Recurring, records: readonly { recurringId?: string; date: string }[], today: string): string[] {
+  if (rule.lastPeriod === null) return []
+  const recorded = new Set(records.filter((r) => r.recurringId === rule.id).map((r) => toMonthKey(r.date)))
+  const result: string[] = []
+  for (let period = rule.lastPeriod; period >= rule.startMonth; period = addMonths(period, -1)) {
+    const date = scheduledDate(period, rule.dayOfMonth)
+    if (date <= today || recorded.has(period)) break
+    result.unshift(date)
+  }
+  return result
+}
+
+export interface PayoffEstimate {
+  /** Số lần ghi nữa là đủ */
+  count: number
+  /** Ngày của lần ghi cuối */
+  date: string
+}
+
+/**
+ * Dự kiến trả xong / thu đủ / đạt mục tiêu theo lịch hiện tại (đã tính các kỳ hoãn).
+ * `remaining`: từ ruleRemaining / tiến độ khoản nợ, mục tiêu. null nếu tạm dừng, khoản thường hoặc đã đủ.
+ */
+export function payoffEstimate(rule: Recurring, remaining: number | null, today: string): PayoffEstimate | null {
+  if (remaining === null || remaining <= 0) return null
+  const first = nextPeriod(rule, today)
+  if (first === null) return null
+  const count = Math.ceil(remaining / rule.amount)
+  return { count, date: scheduledDate(addMonths(first, count - 1), rule.dayOfMonth) }
 }
 
 /**
@@ -255,4 +310,32 @@ export function planOccurrences(rule: Recurring, today: string, remaining: numbe
     left -= amount
   }
   return { occurrences, lastPeriod, settled: left <= 0 }
+}
+
+/** Khoản định kỳ kèm lịch đã tính sẵn để hiển thị: lần tới, các kỳ đang hoãn, dự kiến xong */
+export interface AutoPlan {
+  rule: Recurring
+  next: string | null
+  skipped: string[]
+  estimate: PayoffEstimate | null
+}
+
+export function autoPlanOf(
+  rule: Recurring,
+  remaining: number | null,
+  records: readonly { recurringId?: string; date: string }[],
+  today: string,
+): AutoPlan {
+  return {
+    rule,
+    next: nextOccurrence(rule, today),
+    skipped: skippedDates(rule, records, today),
+    estimate: payoffEstimate(rule, remaining, today),
+  }
+}
+
+/** "Dự kiến … " theo loại: trả nợ → trả xong, thu nợ → thu đủ, tiết kiệm → đạt mục tiêu */
+export function payoffLabel(rule: Recurring): string {
+  if (rule.kind === 'saving') return 'Dự kiến đạt mục tiêu'
+  return rule.kind === 'income' ? 'Dự kiến thu đủ' : 'Dự kiến trả xong'
 }

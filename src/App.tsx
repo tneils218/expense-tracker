@@ -26,7 +26,7 @@ import {
 import { isDebtLinked } from './lib/debt'
 import { todayISO } from './lib/format'
 import { DEBT_COPY } from './lib/labels'
-import { isRecurringDebt, resumedLastPeriod, ruleRemaining } from './lib/recurring'
+import { isRecurringDebt, resumedLastPeriod, ruleRemaining, skippedLastPeriod, unskippedLastPeriod } from './lib/recurring'
 import { colorTransition, focusRing } from './lib/styles'
 import { invalidateUserData, loadUserData } from './lib/userDataResource'
 import { DashboardPage } from './pages/DashboardPage'
@@ -334,6 +334,17 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
+  /** Hoãn kỳ tới (app bỏ qua kỳ đó, lịch dời một tháng) hoặc bỏ hoãn kỳ hoãn gần nhất. */
+  const handleSkipRecurring = async (rule: Recurring, skip: boolean) => {
+    try {
+      const lastPeriod = skip ? skippedLastPeriod(rule, todayISO()) : unskippedLastPeriod(rule)
+      const updated = await updateRecurring(rule.id, { active: rule.active, lastPeriod })
+      startTransition(() => replaceRule(updated))
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
   const handleEditRecurring = async (id: string, formInput: RecurringInput, newTarget?: NewTarget) => {
     try {
       const { input, extra } = await withNewTarget(formInput, newTarget)
@@ -395,11 +406,12 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             onDeleteDebt={handleDeleteDebt}
             onEditDebt={handleUpdateDebt}
             onPay={handleAdd}
+            onSkip={handleSkipRecurring}
           />
         )
       case 'recurring':
         return (
-          <RecurringPage rules={recurring} debts={debts} transactions={transactions} goals={goals} contributions={contributions} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
+          <RecurringPage rules={recurring} debts={debts} transactions={transactions} goals={goals} contributions={contributions} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onSkip={handleSkipRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
         )
       case 'budgets':
         return <BudgetsPage budgets={budgets} transactions={transactions} onSave={handleSaveBudget} onRemove={handleRemoveBudget} />
@@ -414,6 +426,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             onDeleteGoal={handleDeleteGoal}
             onContribute={handleContribute}
             onDeleteContribution={handleDeleteContribution}
+            onSkip={handleSkipRecurring}
           />
         )
       case null:
