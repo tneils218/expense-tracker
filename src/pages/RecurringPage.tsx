@@ -9,7 +9,7 @@ import { autoPlanOf, isRecurringDebt, recurringTotals, ruleRemaining, sortRecurr
 import { focusRing } from '../lib/styles'
 import type { Debt } from '../types/debt'
 import type { GoalContribution, SavingsGoal } from '../types/goal'
-import type { NewTarget, Recurring, RecurringInput, SkipAction } from '../types/recurring'
+import type { NewTarget, Recurring, RecurringInput, RecurringRecord, SkipAction } from '../types/recurring'
 import type { Transaction } from '../types/transaction'
 
 interface Props {
@@ -39,6 +39,12 @@ export function RecurringPage({ rules, debts, transactions, goals, contributions
   const debtNames = new Map(debts.map((d) => [d.id, d.creditor]))
   const goalNames = new Map(goals.map((g) => [g.id, g.name]))
   const ctx = { debts, transactions, goals, contributions }
+  /** Các lần đã tự ghi của một khoản định kỳ, mới nhất trước */
+  const recordsOf = (ruleId: string): RecurringRecord[] =>
+    [...transactions, ...contributions]
+      .filter((e) => e.recurringId === ruleId)
+      .map((e) => ({ id: e.id, date: e.date, amount: Math.abs(e.amount) }))
+      .toSorted((a, b) => b.date.localeCompare(a.date))
   /** Tên khoản nợ / mục tiêu mà khoản định kỳ trỏ tới */
   const targetName = (rule: Recurring) =>
     rule.kind === 'saving' ? goalNames.get(rule.goalId) : isRecurringDebt(rule) ? debtNames.get(rule.debtId) : undefined
@@ -106,6 +112,7 @@ export function RecurringPage({ rules, debts, transactions, goals, contributions
                 <RecurringItem
                   rule={rule}
                   plan={autoPlanOf(rule, ruleRemaining(rule, ctx, today), { transactions, contributions }, today)}
+                  records={recordsOf(rule.id)}
                   onSkip={(action) => onSkip(rule, action)}
                   targetName={targetName(rule)}
                   settled={!rule.active && ruleRemaining(rule, ctx, today) === 0}

@@ -7,15 +7,17 @@ import { colorTransition, focusRing } from '../lib/styles'
 import type { DebtOption } from '../lib/debt'
 import type { GoalOption } from '../lib/goals'
 import type { AutoPlan } from '../lib/recurring'
-import type { NewTarget, Recurring, RecurringInput, SkipAction } from '../types/recurring'
+import type { NewTarget, Recurring, RecurringInput, RecurringRecord, SkipAction } from '../types/recurring'
 import { EditDialog } from './EditDialog'
-import { PlanSchedule } from './PlanSchedule'
 import { RecurringForm } from './RecurringForm'
+import { RecurringTabs } from './RecurringTabs'
 
 interface Props {
   rule: Recurring
-  /** Lịch đã tính: lần tới (null khi tạm dừng), kỳ đang hoãn, dự kiến xong */
+  /** Lịch đã tính: lần tới (null khi tạm dừng), kỳ đang hoãn, dự kiến xong — hiện ở tab Lịch sử */
   plan: AutoPlan
+  /** Các lần đã tự ghi, mới nhất trước — hiện ở tab Lịch sử */
+  records: readonly RecurringRecord[]
   /** Hoãn / bỏ hoãn kỳ tới, hoặc kỳ đã tự ghi */
   onSkip: (action: SkipAction) => Promise<void>
   onToggle: () => Promise<void>
@@ -37,6 +39,7 @@ const iconButton = `grid size-8 shrink-0 place-items-center sm:size-9 rounded-fu
 export function RecurringItem({
   rule,
   plan,
+  records,
   onSkip,
   onToggle,
   onDelete,
@@ -93,18 +96,13 @@ export function RecurringItem({
           {schedule}
         </p>
         <p className="text-sm text-gray-500">{status}</p>
-        {rule.active && (
-          <div className="space-y-0.5 text-sm text-gray-500">
-            <PlanSchedule plan={plan} subject={rule.name} onSkip={onSkip} />
-          </div>
-        )}
       </div>
       <span className={`hidden shrink-0 font-medium tabular-nums sm:block ${amountColor}`}>{amountText}</span>
       <button
         type="button"
         disabled={isPending}
         aria-label={`Sửa ${rule.name}`}
-        title="Sửa"
+        title="Sửa, lịch sử và hoãn kỳ"
         onClick={() => setEditing(true)}
         className={iconButton}
       >
@@ -133,16 +131,18 @@ export function RecurringItem({
 
       {editing && (
         <EditDialog title={`Sửa ${rule.name}`} onClose={() => setEditing(false)}>
-          <RecurringForm
-            initial={rule}
-            debts={debtOptions}
-            goals={goalOptions}
-            onSubmit={async (input, newTarget) => {
-              const error = await (newTarget ? onEdit(input, newTarget) : onEdit(input))
-              if (!error) startOutsideTransition(() => setEditing(false))
-              return error
-            }}
-          />
+          <RecurringTabs rule={rule} plan={plan} records={records} onSkip={onSkip}>
+            <RecurringForm
+              initial={rule}
+              debts={debtOptions}
+              goals={goalOptions}
+              onSubmit={async (input, newTarget) => {
+                const error = await (newTarget ? onEdit(input, newTarget) : onEdit(input))
+                if (!error) startOutsideTransition(() => setEditing(false))
+                return error
+              }}
+            />
+          </RecurringTabs>
         </EditDialog>
       )}
     </div>

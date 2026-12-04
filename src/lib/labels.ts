@@ -1,7 +1,15 @@
 import type { DebtDirection } from '../types/debt'
+import type { Recurring } from '../types/recurring'
 import type { ExpenseCategory, IncomeSource, Transaction } from '../types/transaction'
 
 // Record<Union, string> buộc phải có đủ key: thêm danh mục mới mà quên nhãn → lỗi compile.
+/** Loại khoản định kỳ (tab trong form) */
+export const RECURRING_KIND_LABELS: Record<Recurring['kind'], string> = {
+  expense: 'Khoản chi',
+  income: 'Khoản thu',
+  saving: 'Tiết kiệm',
+}
+
 export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   food: 'Ăn uống',
   transport: 'Đi lại',

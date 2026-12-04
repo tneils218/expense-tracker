@@ -163,7 +163,7 @@ export function GoalCard({ goal, progress, history, onContribute, onEdit, onDele
       {/* Lịch tự trả / góp: dải tháng, dự kiến xong, hoãn kỳ */}
       {!progress.isReached &&
         autoPlans.map((plan) => (
-          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(action) => onSkip(plan.rule, action)} />
+          <PlanSchedule key={plan.rule.id} plan={plan} subject={plan.rule.name} onSkip={(action) => onSkip(plan.rule, action)} />
         ))}
 
       <form action={contributeAction} className="space-y-2 rounded-lg bg-gray-50 p-3" noValidate>

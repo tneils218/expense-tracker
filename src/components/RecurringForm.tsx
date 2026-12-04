@@ -1,7 +1,7 @@
 import { useActionState, useId, useState } from 'react'
 import { todayISO } from '../lib/format'
 import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
-import { CATEGORY_LABELS, DEBT_COPY, SOURCE_LABELS } from '../lib/labels'
+import { CATEGORY_LABELS, DEBT_COPY, RECURRING_KIND_LABELS, SOURCE_LABELS } from '../lib/labels'
 import { NEW_DEBT, parseNewDebtFields, type DebtOption } from '../lib/debt'
 import { NEW_GOAL, parseNewGoalFields, type GoalOption } from '../lib/goals'
 import { isRecurringDebt, parseRecurringForm, recurringAutoName, scheduledDate } from '../lib/recurring'
@@ -38,7 +38,7 @@ interface Props {
   /** Lưu khoản định kỳ; trả về thông báo lỗi hoặc null */
   /** `newTarget`: chọn "+ Tạo … mới" → mục tiêu / khoản nợ cần tạo trước khi lưu khoản định kỳ */
   onSubmit: (input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
-  /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi" */
+  /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi", không đổi loại (thu / chi / tiết kiệm) */
   initial?: Recurring
   /** Các khoản nợ / cho vay có thể gắn để trả / thu tự động hằng tháng */
   debts?: readonly DebtOption[]
@@ -46,11 +46,7 @@ interface Props {
   goals?: readonly GoalOption[]
 }
 
-const KINDS: readonly { value: Kind; label: string }[] = [
-  { value: 'expense', label: 'Khoản chi' },
-  { value: 'income', label: 'Khoản thu' },
-  { value: 'saving', label: 'Tiết kiệm' },
-]
+const KINDS: readonly Kind[] = ['expense', 'income', 'saving']
 
 /** Danh mục / nguồn đã chọn của khoản có sẵn (khoản tiết kiệm không có) */
 function choiceOf(rule: Recurring): string {
@@ -171,32 +167,35 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
       {/* React reset form sau mỗi lần submit (kể cả khi lỗi) → radio controlled bị trả về mặc định trong DOM
           dù state vẫn giữ. Giá trị gửi đi lấy từ ô ẩn theo state; radio chỉ là giao diện. */}
       <input type="hidden" name="kind" value={kind} />
+      {/* Sửa: giữ nguyên loại (tab loại hiện ở hộp thoại sửa) */}
+      {!initial && (
       <fieldset>
         <legend className="sr-only">Loại khoản định kỳ</legend>
         <div className="grid grid-cols-3 rounded-lg bg-gray-100 p-1">
           {KINDS.map((k) => (
             <label
-              key={k.value}
+              key={k}
               className={`cursor-pointer rounded-md py-2 text-center text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${colorTransition} ${
-                kind === k.value ? 'bg-surface text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'
+                kind === k ? 'bg-surface text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'
               }`}
             >
               <input
                 type="radio"
                 name="kindChoice"
-                value={k.value}
-                checked={kind === k.value}
+                value={k}
+                checked={kind === k}
                 onChange={() => {
-                  setKind(k.value)
+                  setKind(k)
                   setChoice('')
                 }}
                 className="sr-only"
               />
-              {k.label}
+              {RECURRING_KIND_LABELS[k]}
             </label>
           ))}
         </div>
       </fieldset>
+      )}
 
       {isSaving ? (
         <div className="space-y-3">

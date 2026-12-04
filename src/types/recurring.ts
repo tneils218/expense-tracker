@@ -81,3 +81,11 @@ export type NewTarget = { kind: 'goal'; input: SavingsGoalInput } | { kind: 'deb
  * - reverse / restore: hoãn kỳ đã tự ghi (ghi dòng hoàn lại) / bỏ hoãn kỳ đó (ghi lại)
  */
 export type SkipAction = 'skip' | 'unskip' | 'reverse' | 'restore'
+
+/** Một lần app đã tự ghi từ khoản định kỳ (giao dịch hoặc lần góp) */
+export interface RecurringRecord {
+  id: string
+  date: string
+  /** Độ lớn, > 0 */
+  amount: number
+}

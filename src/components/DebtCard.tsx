@@ -172,7 +172,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
       {autoPlans
         .filter((plan) => !progress.isPaidOff || plan.recorded !== null)
         .map((plan) => (
-          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(action) => onSkip(plan.rule, action)} />
+          <PlanSchedule key={plan.rule.id} plan={plan} subject={plan.rule.name} onSkip={(action) => onSkip(plan.rule, action)} />
         ))}
 
       {!progress.isPaidOff && (

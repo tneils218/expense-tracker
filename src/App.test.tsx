@@ -442,6 +442,43 @@ describe('<App />', () => {
     expect(await screen.findAllByRole('button', { name: /^Sửa Trả nợ Nam −4\.000\.000/ })).toHaveLength(1)
   })
 
+  it('sửa khoản định kỳ: chỉ tab loại hiện tại + Lịch sử; hoãn kỳ nằm trong Lịch sử, không ở card', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+    const today = todayISO().split('-').reverse().join('/')
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Khoản thu' }))
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '15000000')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), today)
+    await user.click(screen.getByRole('button', { name: /^Thêm khoản thu định kỳ/ }))
+    await screen.findByRole('button', { name: 'Sửa Lương' })
+    // Card chỉ còn lịch + lần tới, không còn nút hoãn
+    expect(screen.queryByRole('button', { name: /^Hoãn kỳ/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Sửa Lương' }))
+    const dialog = screen.getByRole('dialog', { name: 'Sửa Lương' })
+    expect(within(dialog).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Khoản thu', 'Lịch sử'])
+    expect(within(dialog).getByRole('tab', { name: 'Khoản thu' })).toHaveAttribute('aria-selected', 'true')
+    // Không đổi loại khi sửa
+    expect(within(dialog).queryByRole('radio', { name: 'Khoản chi' })).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('tab', { name: 'Lịch sử' }))
+    const history = within(dialog).getByRole('tabpanel', { name: 'Lịch sử' })
+    expect(within(history).getByRole('heading', { name: 'Đã tự thu (1)' })).toBeInTheDocument()
+    expect(history).toHaveTextContent(/\+15\.000\.000/)
+    // Hoãn kỳ đã ghi ngay trong tab Lịch sử: xóa lần ghi đó
+    await user.click(within(history).getByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Lương`) }))
+    expect(await within(history).findByRole('heading', { name: 'Đã tự thu (0)' })).toBeInTheDocument()
+    await within(history).findByRole('button', { name: new RegExp(`^Bỏ hoãn kỳ đã ghi ${today} của Lương`) })
+    // Hộp thoại vẫn ở tab Lịch sử, form sửa vẫn còn (chỉ ẩn)
+    expect(within(dialog).getByRole('tab', { name: 'Lịch sử' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(within(dialog).getByRole('tab', { name: 'Khoản thu' }))
+    expect(within(dialog).getByLabelText('Số tiền mỗi tháng (VND)')).toHaveValue(15000000)
+  })
+
   it('sửa / xóa ngay trong sổ: lần tự ghi (xóa = hoãn kỳ đó) và lần góp tiết kiệm', async () => {
     const user = userEvent.setup()
     render(<App />)

@@ -9,13 +9,10 @@ interface Props {
   plan: AutoPlan
   /** Tên dùng trong nhãn nút cho trình đọc màn hình ("Hoãn kỳ 25/12/2026 của Trả nợ Nam") */
   subject: string
-  /** skip / unskip: hoãn kỳ tới / bỏ hoãn; reverse / restore: hoãn kỳ đã tự ghi (ghi dòng hoàn lại) / bỏ hoãn kỳ đó */
+  /** skip / unskip: hoãn kỳ tới / bỏ hoãn; reverse / restore: hoãn kỳ đã tự ghi (xóa lần ghi đó) / bỏ hoãn (ghi lại) */
   onSkip: (action: SkipAction) => Promise<void>
-  /** card: dải lịch theo tháng + nút có icon (thẻ nợ / mục tiêu); compact: chỉ chữ (danh sách Định kỳ) */
-  variant?: 'card' | 'compact'
 }
 
-const linkButton = `rounded font-medium text-accent hover:underline disabled:opacity-50 ${colorTransition} ${focusRing}`
 const pillButton = `inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium disabled:opacity-50 ${colorTransition} ${focusRing}`
 
 /** Chữ dưới tên tháng và cách tô của từng trạng thái — luôn có chữ / icon, không chỉ dựa vào màu */
@@ -66,10 +63,10 @@ function verbOf(plan: AutoPlan): string {
 /**
  * Lịch của khoản tự trả / thu / góp: dự kiến xong, các kỳ đang hoãn, nút hoãn / bỏ hoãn.
  * Hoãn kỳ chưa tới = app bỏ qua kỳ đó (không ghi), lịch và ngày dự kiến xong dời thêm một tháng.
- * Kỳ đã tự ghi (quên hoãn trước ngày đến hạn) vẫn hoãn được tới trước kỳ sau: giao dịch không xóa được nên
- * app ghi thêm một dòng hoàn lại; bỏ hoãn thì ghi lại.
+ * Kỳ đã tự ghi (quên hoãn trước ngày đến hạn) vẫn hoãn được tới trước kỳ sau: app xóa lần ghi đó; bỏ hoãn thì ghi lại.
+ * Dùng ở thẻ nợ / mục tiêu và tab Lịch sử của khoản định kỳ.
  */
-export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Props) {
+export function PlanSchedule({ plan, subject, onSkip }: Props) {
   const [isPending, startTransition] = useTransition()
   const { estimate, skipped, next, timeline, recorded } = plan
   const lastSkipped = skipped.at(-1)
@@ -99,44 +96,6 @@ export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Pro
       {estimate.count > 1 && <>, còn {estimate.count} lần</>}
     </>
   )
-
-  if (variant === 'compact') {
-    return (
-      <>
-        {estimateText && <p>{estimateText}</p>}
-        {recorded && !recorded.skipped && (
-          <p>
-            <button type="button" disabled={isPending} aria-label={reverseName} title={reverseHint} onClick={run('reverse')} className={linkButton}>
-              Hoãn kỳ {recordedDate} (đã ghi)
-            </button>
-          </p>
-        )}
-        {recorded?.skipped && (
-          <p>
-            {restoredNote}{' '}
-            <button type="button" disabled={isPending} aria-label={restoreName} onClick={run('restore')} className={linkButton}>
-              Bỏ hoãn
-            </button>
-          </p>
-        )}
-        {skipped.length > 0 && (
-          <p>
-            Đã hoãn kỳ {skipped.map(formatDate).join(', ')}{' '}
-            <button type="button" disabled={isPending} aria-label={unskipName} onClick={unskip} className={linkButton}>
-              Bỏ hoãn
-            </button>
-          </p>
-        )}
-        {next && (
-          <p>
-            <button type="button" disabled={isPending} aria-label={skipName} onClick={skip} className={linkButton}>
-              {skipLabel} {formatDate(next)}
-            </button>
-          </p>
-        )}
-      </>
-    )
-  }
 
   const thisYear = todayISO().slice(0, 4)
   const doneWord = plan.rule.kind === 'saving' ? 'Đã góp' : plan.rule.kind === 'income' ? 'Đã thu' : 'Đã trả'
