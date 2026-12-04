@@ -133,7 +133,8 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
         </div>
       </fieldset>
 
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+      {/* Tiết kiệm không có ô tên → ô số tiền chiếm cả hàng */}
+      <div className={`grid items-start gap-3 ${isSaving ? '' : 'sm:grid-cols-2'}`}>
         {/* Tiết kiệm: tên khoản = tên mục tiêu được chọn → không cần ô tên */}
         {!isSaving && (
           <label className="block">
