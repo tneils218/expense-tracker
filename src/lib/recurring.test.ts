@@ -8,6 +8,7 @@ import {
   scheduledDate,
   sortRecurring,
   planOccurrences,
+  recurringAutoName,
   ruleRemaining,
   upcomingThisMonth,
 } from './recurring'
@@ -118,7 +119,9 @@ describe('parseRecurringForm', () => {
   })
 
   it('báo lỗi rõ ràng', () => {
-    expect(parseRecurringForm(form({ ...valid, name: ' ' }))).toMatch(/Nhập tên/)
+    // "Khác" bắt buộc có tên; danh mục khác thì tự đặt tên
+    expect(parseRecurringForm(form({ ...valid, category: 'other', name: ' ' }))).toMatch(/Nhập tên/)
+    expect(parseRecurringForm(form({ ...valid, name: '' }))).toMatchObject({ name: 'Nhà ở' })
     expect(parseRecurringForm(form({ ...valid, amount: '0' }))).toBe('Số tiền phải lớn hơn 0')
     // DatePicker gửi '' khi ngày gõ sai
     expect(parseRecurringForm(form({ ...valid, startDate: '' }))).toMatch(/Ngày bắt đầu không hợp lệ/)
@@ -216,7 +219,7 @@ describe('khoản định kỳ tiết kiệm', () => {
     expect(upcomingThisMonth([rule({ kind: 'saving', goalId: 'g1', dayOfMonth: 20, lastPeriod: '2026-11' } as Partial<Recurring>)], '2026-12-04')).toEqual([])
     // Không có ô tên: tên khoản lấy theo mục tiêu được chọn
     const base = { kind: 'saving', amount: '3000000', startDate: '2026-12-01' }
-    const names = new Map([['g1', 'Quỹ dự phòng']])
+    const names = { goals: new Map([['g1', 'Quỹ dự phòng']]) }
     expect(parseRecurringForm(form(base), names)).toBe('Chọn mục tiêu tiết kiệm')
     expect(parseRecurringForm(form({ ...base, goalId: 'g9' }), names)).toBe('Chọn mục tiêu tiết kiệm')
     expect(parseRecurringForm(form({ ...base, goalId: 'g1' }), names)).toEqual({
@@ -227,5 +230,22 @@ describe('khoản định kỳ tiết kiệm', () => {
       dayOfMonth: 1,
       startMonth: '2026-12',
     })
+  })
+})
+
+describe('recurringAutoName', () => {
+  it('tên theo danh mục / nguồn / khoản nợ; "Khác" thì không có', () => {
+    const debts = new Map([['d1', 'VPBank']])
+    expect(recurringAutoName({ kind: 'expense', category: 'housing' })).toBe('Nhà ở')
+    expect(recurringAutoName({ kind: 'income', source: 'salary' })).toBe('Lương')
+    expect(recurringAutoName({ kind: 'expense', category: 'debt', debtId: 'd1' }, { debts })).toBe('Trả nợ VPBank')
+    expect(recurringAutoName({ kind: 'income', source: 'debt', debtId: 'd1' }, { debts })).toBe('Thu nợ VPBank')
+    expect(recurringAutoName({ kind: 'expense', category: 'other' })).toBeNull()
+    expect(recurringAutoName({ kind: 'income', source: 'other' })).toBeNull()
+  })
+
+  it('form "Trả nợ" tự đặt tên theo khoản nợ', () => {
+    const fd = form({ kind: 'expense', amount: '2000000', startDate: '2026-12-01', category: 'debt', debtId: 'd1' })
+    expect(parseRecurringForm(fd, { debts: new Map([['d1', 'VPBank']]) })).toMatchObject({ name: 'Trả nợ VPBank' })
   })
 })

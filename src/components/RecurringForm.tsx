@@ -4,7 +4,7 @@ import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import type { DebtOption } from '../lib/debt'
 import type { GoalOption } from '../lib/goals'
-import { isRecurringDebt, parseRecurringForm, scheduledDate } from '../lib/recurring'
+import { isRecurringDebt, parseRecurringForm, recurringAutoName, scheduledDate } from '../lib/recurring'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import type { Recurring, RecurringInput } from '../types/recurring'
@@ -61,8 +61,10 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   const startId = useId()
   const today = todayISO()
 
+  const names = { debts: new Map(debts.map((d) => [d.id, d.name])), goals: new Map(goals.map((g) => [g.id, g.name])) }
+
   const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
-    const result = parseRecurringForm(formData, new Map(goals.map((g) => [g.id, g.name])))
+    const result = parseRecurringForm(formData, names)
     const error = typeof result === 'string' ? result : await onSubmit(result)
     if (error) {
       const get = (name: string) => formText(formData, name)
@@ -103,6 +105,9 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   // Chỉ khoản đúng chiều: chi → khoản mình nợ, thu → khoản cho vay
   const debtChoices = debts.filter((d) => d.direction === (isExpense ? 'owe' : 'lent'))
   const isDebt = !isSaving && choice === 'debt' && debtChoices.length > 0
+  // Khoản cũ có tên riêng (khác tên tự đặt) → vẫn hiện ô tên để không mất tên đó khi sửa
+  const hasCustomName = initial !== undefined && initial.name !== recurringAutoName(initial, names)
+  const showName = !isSaving && (choice === 'other' || hasCustomName)
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
@@ -132,36 +137,6 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
           ))}
         </div>
       </fieldset>
-
-      {/* Tiết kiệm không có ô tên → ô số tiền chiếm cả hàng */}
-      <div className={`grid items-start gap-3 ${isSaving ? '' : 'sm:grid-cols-2'}`}>
-        {/* Tiết kiệm: tên khoản = tên mục tiêu được chọn → không cần ô tên */}
-        {!isSaving && (
-          <label className="block">
-            <span className="text-sm text-gray-600">Tên khoản</span>
-            <input
-              name="name"
-              placeholder={
-                isDebt
-                  ? isExpense
-                    ? 'Ví dụ: Trả góp xe'
-                    : 'Ví dụ: Hùng trả dần'
-                  : isExpense
-                    ? 'Ví dụ: Tiền nhà'
-                    : 'Ví dụ: Lương công ty'
-              }
-              defaultValue={fields?.name ?? ''}
-              className={fieldClass}
-            />
-          </label>
-        )}
-        <div>
-          <label htmlFor={amountId} className="text-sm text-gray-600">
-            Số tiền mỗi tháng (VND)
-          </label>
-          <AmountInput id={amountId} name="amount" min={1} step={1000} defaultValue={fields?.amount ?? ''} className={fieldClass} />
-        </div>
-      </div>
 
       {isSaving ? (
         <div>
@@ -235,6 +210,28 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
           </p>
         </div>
       )}
+
+      {/* Tên khoản lấy theo lựa chọn ở trên; chỉ "Khác" (hoặc khoản cũ đã có tên riêng) mới cần ô tên.
+          Không có ô tên → ô số tiền chiếm cả hàng. */}
+      <div className={`grid items-start gap-3 ${showName ? 'sm:grid-cols-2' : ''}`}>
+        {showName && (
+          <label className="block">
+            <span className="text-sm text-gray-600">Tên khoản</span>
+            <input
+              name="name"
+              placeholder={isExpense ? 'Ví dụ: Internet, học phí' : 'Ví dụ: Cho thuê phòng'}
+              defaultValue={fields?.name ?? ''}
+              className={fieldClass}
+            />
+          </label>
+        )}
+        <div>
+          <label htmlFor={amountId} className="text-sm text-gray-600">
+            Số tiền mỗi tháng (VND)
+          </label>
+          <AmountInput id={amountId} name="amount" min={1} step={1000} defaultValue={fields?.amount ?? ''} className={fieldClass} />
+        </div>
+      </div>
 
       {/* Một ô ngày thay cho "ngày trong tháng" + "tháng bắt đầu": ngày → lặp lại, tháng → bắt đầu */}
       <div className="grid items-start gap-3 sm:grid-cols-2">

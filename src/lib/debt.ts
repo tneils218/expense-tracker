@@ -132,6 +132,8 @@ export function daysBetween(a: string, b: string): number {
 /** Một lựa chọn trong ô "Khoản nợ" của form định kỳ */
 export interface DebtOption {
   id: string
+  /** Tên người / nơi — dùng đặt tên khoản định kỳ ("Trả nợ VPBank") */
+  name: string
   direction: DebtDirection
   /** "Nam (còn 3.000.000 ₫)" / "Nam (đã trả xong)" */
   label: string
@@ -141,6 +143,6 @@ export function debtOptions(debts: readonly Debt[], transactions: readonly Trans
   return sortDebts(debts, transactions, today).map((debt) => {
     const { remaining } = debtProgress(debt, transactions, today)
     const status = remaining > 0 ? `còn ${formatVND(remaining)}` : debt.direction === 'lent' ? 'đã thu đủ' : 'đã trả xong'
-    return { id: debt.id, direction: debt.direction, label: `${debt.creditor} (${status})` }
+    return { id: debt.id, name: debt.creditor, direction: debt.direction, label: `${debt.creditor} (${status})` }
   })
 }

@@ -2,11 +2,12 @@
 import type { Debt } from '../types/debt'
 import type { Occurrence, PlannedOccurrence, Recurring, RecurringDebt, RecurringInput } from '../types/recurring'
 import type { GoalContribution, SavingsGoal } from '../types/goal'
-import type { Transaction } from '../types/transaction'
+import type { DistributiveOmit, Transaction } from '../types/transaction'
 import { addMonths, daysInMonth } from './dashboard'
 import { debtProgress } from './debt'
 import { goalSaved } from './goals'
 import { toMonthKey } from './format'
+import { CATEGORY_LABELS, SOURCE_LABELS } from './labels'
 import { formText } from './transactionForm'
 import { ISO_DATE, isRegularExpenseCategory, isRegularIncomeSource } from './validate'
 
@@ -92,43 +93,92 @@ export function sortRecurring(rules: readonly Recurring[]): Recurring[] {
   return [...rules].sort((a, b) => Number(b.active) - Number(a.active) || a.dayOfMonth - b.dayOfMonth || a.name.localeCompare(b.name, 'vi'))
 }
 
-/** Form khoản định kỳ → RecurringInput, hoặc thông báo lỗi. */
+/** Tên để tự đặt tên khoản: id → tên khoản nợ / mục tiêu */
+export interface RecurringNames {
+  debts?: ReadonlyMap<string, string>
+  goals?: ReadonlyMap<string, string>
+}
+
+/** Phần "loại" của khoản định kỳ: thu / chi / tiết kiệm + danh mục / nguồn / khoản nợ / mục tiêu */
+export type RecurringShape = DistributiveOmit<RecurringInput, 'name' | 'amount' | 'dayOfMonth' | 'startMonth' | 'note'>
+
 /**
- * `goalNames`: id → tên mục tiêu. Khoản tiết kiệm không có ô tên — lấy luôn tên mục tiêu được chọn.
+ * Tên tự đặt theo lựa chọn: "Nhà ở", "Lương", "Trả nợ VPBank", tên mục tiêu.
+ * null khi chọn "Khác" — người dùng phải tự gõ tên.
  */
-export function parseRecurringForm(formData: FormData, goalNames: ReadonlyMap<string, string> = new Map()): RecurringInput | string {
+export function recurringAutoName(shape: RecurringShape, names: RecurringNames = {}): string | null {
+  switch (shape.kind) {
+    case 'saving':
+      return names.goals?.get(shape.goalId) ?? null
+    case 'expense': {
+      if (shape.category === 'debt') {
+        const debt = names.debts?.get(shape.debtId)
+        return debt ? `${CATEGORY_LABELS.debt} ${debt}` : CATEGORY_LABELS.debt
+      }
+      return shape.category === 'other' ? null : CATEGORY_LABELS[shape.category]
+    }
+    case 'income': {
+      if (shape.source === 'debt') {
+        const debt = names.debts?.get(shape.debtId)
+        return debt ? `${SOURCE_LABELS.debt} ${debt}` : SOURCE_LABELS.debt
+      }
+      return shape.source === 'other' ? null : SOURCE_LABELS[shape.source]
+    }
+    default: {
+      const unreachable: never = shape
+      return unreachable
+    }
+  }
+}
+
+function parseShape(formData: FormData, names: RecurringNames): RecurringShape | string {
   const kind = formText(formData, 'kind')
-  const goalId = formText(formData, 'goalId')
-  if (kind === 'saving' && !goalNames.has(goalId)) return 'Chọn mục tiêu tiết kiệm'
-  const name = kind === 'saving' ? (goalNames.get(goalId) ?? '') : formText(formData, 'name')
+  // "Trả nợ" / "Thu nợ" cần thêm ô chọn khoản nợ (name="debtId"), tiết kiệm cần ô chọn mục tiêu
+  const debtId = formText(formData, 'debtId')
+  if (kind === 'saving') {
+    const goalId = formText(formData, 'goalId')
+    const known = names.goals ? names.goals.has(goalId) : goalId !== ''
+    return known ? { kind, goalId } : 'Chọn mục tiêu tiết kiệm'
+  }
+  if (kind === 'expense') {
+    const category = formText(formData, 'category')
+    if (category === 'debt') return debtId ? { kind, category, debtId } : 'Chọn khoản nợ cần trả'
+    return isRegularExpenseCategory(category) ? { kind, category } : 'Chọn danh mục'
+  }
+  if (kind === 'income') {
+    const source = formText(formData, 'source')
+    if (source === 'debt') return debtId ? { kind, source, debtId } : 'Chọn khoản cho vay cần thu'
+    return isRegularIncomeSource(source) ? { kind, source } : 'Chọn nguồn thu'
+  }
+  return 'Chọn loại: khoản chi, khoản thu hoặc tiết kiệm'
+}
+
+/**
+ * Form khoản định kỳ → RecurringInput, hoặc thông báo lỗi.
+ * Tên khoản: chữ người dùng gõ (ô tên chỉ hiện khi chọn "Khác" hoặc khoản cũ đã có tên riêng),
+ * không có thì lấy theo lựa chọn (recurringAutoName).
+ */
+export function parseRecurringForm(formData: FormData, names: RecurringNames = {}): RecurringInput | string {
+  const shape = parseShape(formData, names)
+  if (typeof shape === 'string') return shape
+  const name = formText(formData, 'name') || recurringAutoName(shape, names)
   const amount = Number(formText(formData, 'amount'))
   // Form chỉ có một ô "Ngày bắt đầu": ngày → ngày lặp lại hằng tháng, tháng → tháng bắt đầu
   const startDate = formText(formData, 'startDate')
   const note = formText(formData, 'note')
 
-  if (!name) return 'Nhập tên khoản, ví dụ "Lương công ty" hoặc "Tiền nhà"'
+  if (!name) return 'Nhập tên khoản, ví dụ "Internet" hoặc "Học phí"'
   if (!Number.isFinite(amount) || amount <= 0) return 'Số tiền phải lớn hơn 0'
   if (!ISO_DATE.test(startDate)) return 'Ngày bắt đầu không hợp lệ, nhập dạng dd/mm/yyyy'
-  const dayOfMonth = Number(startDate.slice(8, 10))
-  const startMonth = toMonthKey(startDate)
 
-  const base = { name, amount, dayOfMonth, startMonth, ...(note ? { note } : {}) }
-  // "Trả nợ" / "Thu nợ" cần thêm ô chọn khoản nợ (name="debtId")
-  const debtId = formText(formData, 'debtId')
-  if (kind === 'expense') {
-    const category = formText(formData, 'category')
-    if (category === 'debt') return debtId ? { ...base, kind, category, debtId } : 'Chọn khoản nợ cần trả'
-    if (!isRegularExpenseCategory(category)) return 'Chọn danh mục'
-    return { ...base, kind, category }
+  return {
+    ...shape,
+    name,
+    amount,
+    dayOfMonth: Number(startDate.slice(8, 10)),
+    startMonth: toMonthKey(startDate),
+    ...(note ? { note } : {}),
   }
-  if (kind === 'saving') return { ...base, kind, goalId }
-  if (kind === 'income') {
-    const source = formText(formData, 'source')
-    if (source === 'debt') return debtId ? { ...base, kind, source, debtId } : 'Chọn khoản cho vay cần thu'
-    if (!isRegularIncomeSource(source)) return 'Chọn nguồn thu'
-    return { ...base, kind, source }
-  }
-  return 'Chọn loại: khoản chi hoặc khoản thu'
 }
 
 /**

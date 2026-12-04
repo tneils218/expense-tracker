@@ -174,7 +174,6 @@ describe('<App />', () => {
     await register(user, 'An', 'an@vd.vn')
 
     await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
-    await user.type(screen.getByLabelText('Tên khoản'), 'Tiền nhà')
     await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '5000000')
     await user.click(screen.getByRole('radio', { name: 'Nhà ở' }))
     await user.clear(screen.getByLabelText('Ngày bắt đầu'))
@@ -220,9 +219,10 @@ describe('<App />', () => {
     await screen.findByRole('heading', { name: 'Nam' })
 
     await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
-    await user.type(screen.getByLabelText('Tên khoản'), 'Trả Nam')
     await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '2000000')
     await user.click(screen.getByRole('radio', { name: 'Trả nợ' }))
+    // Không có ô tên: tên khoản tự đặt theo khoản nợ
+    expect(screen.queryByLabelText('Tên khoản')).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('Khoản nợ cần trả'), screen.getByRole('option', { name: /^Nam \(còn 5\.000\.000/ }))
     // Bắt đầu ngày 1 của 2 tháng trước → 3 lần: 2tr, 2tr, 1tr
     const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
@@ -231,7 +231,8 @@ describe('<App />', () => {
     await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
 
     expect(await screen.findByText('Đã trả xong, ngừng tự trả')).toBeInTheDocument()
-    expect(screen.getByText(/Trả nợ Nam, ngày 1 hằng tháng/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Xóa Trả nợ Nam' })).toBeInTheDocument()
+    expect(screen.getByText('Ngày 1 hằng tháng')).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'Nợ' }))
     expect(await screen.findByText('Đã trả xong')).toBeInTheDocument()
@@ -313,9 +314,10 @@ describe('<App />', () => {
 
     await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
     expect(screen.getByRole('heading', { name: 'Khoản định kỳ', level: 1 })).toBeInTheDocument()
+    // "Khác" mới có ô tên
+    await user.click(screen.getByRole('radio', { name: 'Khác' }))
     await user.type(screen.getByLabelText('Tên khoản'), 'Tiền nhà')
     await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '5000000')
-    await user.click(screen.getByRole('radio', { name: 'Nhà ở' }))
     // Bắt đầu ngày 1 của 2 tháng trước → đã đến hạn 3 lần (kể cả tháng này)
     const [startYear = '', startMonth = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
     await user.clear(screen.getByLabelText('Ngày bắt đầu'))

@@ -58,8 +58,10 @@ export function RecurringItem({
       }
     }
   })()
-  // Tên khoản tiết kiệm chính là tên mục tiêu → không lặp lại ở dòng phụ
+  // Tên khoản tiết kiệm chính là tên mục tiêu → không lặp lại tên mục tiêu ở dòng phụ
   const group = targetName && targetName !== rule.name ? `${look.group} ${targetName}` : look.group
+  // Tên tự đặt ("Nhà ở", "Trả nợ VPBank") trùng dòng phụ → dòng phụ chỉ còn lịch
+  const schedule = group === rule.name ? `Ngày ${rule.dayOfMonth} hằng tháng` : `${group}, ngày ${rule.dayOfMonth} hằng tháng`
   const status = next ? `Lần tới: ${formatDate(next)}` : settled ? look.done : 'Đang tạm dừng'
   const amountText = `${look.sign}${formatVND(rule.amount)}`
   const amountColor = look.color
@@ -82,7 +84,7 @@ export function RecurringItem({
           <span className={`font-medium tabular-nums sm:hidden ${amountColor}`}>{amountText}</span>
         </div>
         <p className="text-sm text-gray-500">
-          {group}, ngày {rule.dayOfMonth} hằng tháng
+          {schedule}
         </p>
         <p className="text-sm text-gray-500">{status}</p>
       </div>
