@@ -455,19 +455,19 @@ describe('<App />', () => {
     await user.click(await screen.findByRole('button', { name: /^Sửa Lương \+15\.000\.000/ }))
     let dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
     expect(within(dialog).queryByLabelText('Ngày')).not.toBeInTheDocument()
-    expect(within(dialog).getByText(/Xóa = hoãn kỳ này/)).toBeInTheDocument()
     await user.clear(within(dialog).getByLabelText('Số tiền (VND)'))
     await user.type(within(dialog).getByLabelText('Số tiền (VND)'), '14500000')
     await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
     expect(await screen.findByRole('button', { name: /^Sửa Lương \+14\.500\.000/ })).toBeInTheDocument()
     expect(screen.getByText('Tổng thu').nextElementSibling).toHaveTextContent('+14.500.000 ₫')
 
-    // Xóa lần tự ghi (bấm hai lần) = hoãn kỳ này: app không ghi lại
+    // Xóa lần tự ghi (qua hộp xác nhận) = hoãn kỳ này: app không ghi lại
     await user.click(screen.getByRole('button', { name: /^Sửa Lương/ }))
     dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
     await user.click(within(dialog).getByRole('button', { name: 'Xóa (hoãn kỳ này)' }))
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(/Bấm xóa lần nữa/)
-    await user.click(within(dialog).getByRole('button', { name: /^Xác nhận: xóa \(hoãn kỳ này\)/ }))
+    let confirm = screen.getByRole('alertdialog', { name: 'Xóa giao dịch này?' })
+    expect(confirm).toHaveAccessibleDescription(/Xóa = hoãn kỳ này/)
+    await user.click(within(confirm).getByRole('button', { name: 'Xóa (hoãn kỳ này)' }))
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
 
     // Góp tay 2tr vào mục tiêu, rồi sửa còn 1,5tr ngay trong sổ, rồi xóa
@@ -491,7 +491,8 @@ describe('<App />', () => {
     await user.click(screen.getByRole('button', { name: /^Sửa Góp vào Laptop/ }))
     dialog = screen.getByRole('dialog', { name: 'Sửa lần góp / rút' })
     await user.click(within(dialog).getByRole('button', { name: 'Xóa giao dịch' }))
-    await user.click(within(dialog).getByRole('button', { name: /^Xác nhận: xóa giao dịch/ }))
+    confirm = screen.getByRole('alertdialog', { name: 'Xóa giao dịch này?' })
+    await user.click(within(confirm).getByRole('button', { name: 'Xóa giao dịch' }))
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
@@ -584,7 +585,7 @@ describe('<App />', () => {
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
-  it('giao dịch nhập tay: sửa số tiền / ngày / ghi chú trực tiếp, xóa cần bấm hai lần', async () => {
+  it('giao dịch nhập tay: sửa số tiền / ngày / ghi chú trực tiếp, xóa phải xác nhận', async () => {
     const user = userEvent.setup()
     render(<App />)
     await register(user, 'An', 'an@vd.vn')
@@ -612,8 +613,17 @@ describe('<App />', () => {
 
     await user.click(screen.getByRole('button', { name: /^Sửa Ăn uống/ }))
     dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
+    // Hủy ở hộp xác nhận: không xóa, vẫn ở hộp sửa
     await user.click(within(dialog).getByRole('button', { name: 'Xóa giao dịch' }))
-    await user.click(within(dialog).getByRole('button', { name: /^Xác nhận: xóa giao dịch/ }))
+    let confirm = screen.getByRole('alertdialog', { name: 'Xóa giao dịch này?' })
+    expect(confirm).toHaveAccessibleDescription(/Ăn uống 50\.000\s₫, ngày/)
+    await user.click(within(confirm).getByRole('button', { name: 'Hủy' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Sửa giao dịch' })).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Xóa giao dịch' }))
+    confirm = screen.getByRole('alertdialog', { name: 'Xóa giao dịch này?' })
+    await user.click(within(confirm).getByRole('button', { name: 'Xóa giao dịch' }))
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 

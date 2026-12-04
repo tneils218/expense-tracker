@@ -1,16 +1,13 @@
-import { useActionState, useId } from 'react'
+import { startTransition, useActionState, useId, useState } from 'react'
 import { parseEntryEdit, type EditLimits, type EntryEdit } from '../lib/entryEdit'
-import { formatDate } from '../lib/format'
+import { formatDate, formatVND } from '../lib/format'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import { AmountInput } from './AmountInput'
+import { ConfirmDialog } from './ConfirmDialog'
 import { DatePicker } from './DatePicker'
 
-type FormState =
-  | { status: 'idle' }
-  /** Đã bấm Xóa một lần: chờ bấm lại để xóa thật */
-  | { status: 'confirmDelete' }
-  | { status: 'error'; message: string; amount: string; note: string }
+type FormState = { status: 'idle' } | { status: 'error'; message: string; amount: string; note: string }
 
 interface Props {
   /** Dòng đang sửa: "Ăn uống", "Góp vào Cưới vợ" */
@@ -29,14 +26,16 @@ interface Props {
   onDelete: () => Promise<string | null>
 }
 
-/** Sửa / xóa trực tiếp một giao dịch hoặc lần góp / rút. Xóa cần bấm hai lần. */
+/** Sửa / xóa trực tiếp một giao dịch hoặc lần góp / rút. Xóa phải xác nhận qua hộp thoại riêng. */
 export function EntryEditForm({ subject, amount, date, note, lockDate, limits, deleteLabel, deleteHint, onSave, onDelete }: Props) {
   const amountId = useId()
-  const [state, formAction, isPending] = useActionState<FormState, FormData>(async (prev, formData) => {
+  const [confirming, setConfirming] = useState(false)
+  const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
     const fail = (message: string): FormState => ({ status: 'error', message, amount: formText(formData, 'amount'), note: formText(formData, 'note') })
     if (formText(formData, 'intent') === 'delete') {
-      if (prev.status !== 'confirmDelete') return { status: 'confirmDelete' }
       const error = await onDelete()
+      // Thành công thì cả hộp thoại sửa đóng; lỗi thì đóng hộp xác nhận, báo lỗi trong form
+      if (error) startTransition(() => setConfirming(false))
       return error ? fail(error) : { status: 'idle' }
     }
     const edit = parseEntryEdit(formData, amount, limits)
@@ -45,7 +44,6 @@ export function EntryEditForm({ subject, amount, date, note, lockDate, limits, d
     return error ? fail(error) : { status: 'idle' }
   }, { status: 'idle' })
   const error = state.status === 'error' ? state : null
-  const confirming = state.status === 'confirmDelete'
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
@@ -78,11 +76,9 @@ export function EntryEditForm({ subject, amount, date, note, lockDate, limits, d
         <input name="note" placeholder="Không bắt buộc" defaultValue={error?.note ?? note ?? ''} className={fieldClass} />
       </label>
 
-      {deleteHint && <p className="text-sm text-gray-600">{deleteHint}</p>}
-
-      {(error || confirming) && (
+      {error && (
         <p role="alert" className="text-sm text-expense">
-          {error ? error.message : 'Bấm xóa lần nữa để xóa hẳn. Không hoàn tác được.'}
+          {error.message}
         </p>
       )}
 
@@ -98,17 +94,32 @@ export function EntryEditForm({ subject, amount, date, note, lockDate, limits, d
           {isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
         </button>
         <button
-          type="submit"
-          name="intent"
-          value="delete"
+          type="button"
+          onClick={() => setConfirming(true)}
           disabled={isPending}
-          className={`rounded border px-4 py-2 font-medium disabled:opacity-50 ${colorTransition} ${focusRing} ${
-            confirming ? 'border-expense bg-expense text-white hover:opacity-90' : 'border-expense/40 text-expense hover:bg-expense/10'
-          }`}
+          className={`rounded border border-expense/40 px-4 py-2 font-medium text-expense hover:bg-expense/10 disabled:opacity-50 ${colorTransition} ${focusRing}`}
         >
-          {confirming ? `Xác nhận: ${deleteLabel.toLowerCase()}` : deleteLabel}
+          {deleteLabel}
         </button>
       </div>
+
+      {/* Nằm trong form: nút xác nhận submit form với intent=delete */}
+      {confirming && (
+        <ConfirmDialog
+          title="Xóa giao dịch này?"
+          confirmLabel={deleteLabel}
+          confirmName="intent"
+          confirmValue="delete"
+          pending={isPending}
+          onCancel={() => setConfirming(false)}
+        >
+          <p>
+            <span className="font-medium text-gray-900">{subject}</span> {formatVND(amount)}, ngày {formatDate(date)}.
+          </p>
+          {deleteHint && <p>{deleteHint}</p>}
+          <p>Không hoàn tác được.</p>
+        </ConfirmDialog>
+      )}
     </form>
   )
 }
