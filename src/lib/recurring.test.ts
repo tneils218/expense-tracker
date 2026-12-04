@@ -12,6 +12,7 @@ import {
   ruleRemaining,
   upcomingThisMonth,
   payoffEstimate,
+  planTimeline,
   skippedDates,
   skippedLastPeriod,
   unskippedLastPeriod,
@@ -303,5 +304,39 @@ describe('payoffEstimate', () => {
     expect(payoffEstimate(debtRule, 0, '2026-12-04')).toBeNull()
     expect(payoffEstimate(debtRule, null, '2026-12-04')).toBeNull()
     expect(payoffEstimate({ ...debtRule, active: false }, 5, '2026-12-04')).toBeNull()
+  })
+})
+
+describe('planTimeline', () => {
+  const debtRule = rule({ id: 'r1', amount: 5_000_000, dayOfMonth: 25, startMonth: '2026-10', lastPeriod: '2026-11' })
+  const records = [
+    { recurringId: 'r1', date: '2026-10-25', amount: 5_000_000 },
+    { recurringId: 'r1', date: '2026-11-25', amount: 5_000_000 },
+    { recurringId: 'khac', date: '2026-11-25', amount: 1 },
+  ]
+  const today = '2026-12-04'
+  const states = (t: { items: { period: string; state: string }[] }) => t.items.map((i) => `${i.period}:${i.state}`)
+
+  it('kỳ đã trả, lần tới, các kỳ sắp tới và kỳ xong (kỳ cuối chỉ phần còn lại)', () => {
+    const t = planTimeline(debtRule, 12_000_000, records, today)
+    expect(states(t)).toEqual(['2026-10:done', '2026-11:done', '2026-12:next', '2027-01:planned', '2027-02:final'])
+    expect(t.items.at(-1)?.amount).toBe(2_000_000)
+    expect(t.hidden).toBe(0)
+  })
+
+  it('kỳ đang hoãn nằm trước lần tới', () => {
+    const t = planTimeline({ ...debtRule, lastPeriod: '2026-12' }, 10_000_000, records, today)
+    expect(states(t)).toEqual(['2026-10:done', '2026-11:done', '2026-12:skipped', '2027-01:next', '2027-02:final'])
+  })
+
+  it('dài thì lược ở giữa, vẫn hiện kỳ xong', () => {
+    const t = planTimeline(debtRule, 60_000_000, [], today)
+    expect(states(t)).toEqual(['2026-12:next', '2027-01:planned', '2027-02:planned', '2027-03:planned', '2027-11:final'])
+    expect(t.hidden).toBe(7)
+  })
+
+  it('khoản thường: không có kỳ xong; tạm dừng: chỉ còn lịch sử', () => {
+    expect(states(planTimeline(debtRule, null, [], today, { upcoming: 3 }))).toEqual(['2026-12:next', '2027-01:planned', '2027-02:planned'])
+    expect(states(planTimeline({ ...debtRule, active: false }, 5, records, today))).toEqual(['2026-10:done', '2026-11:done'])
   })
 })

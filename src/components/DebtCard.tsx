@@ -106,16 +106,14 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = 
           {debt.note && <p className="truncate text-sm text-gray-600">{debt.note}</p>}
           {!progress.isPaidOff &&
             autoPlans.map((plan) => (
-              <div key={plan.rule.id} className="mt-0.5 space-y-0.5 text-sm text-gray-600">
-                <p className="flex items-center gap-1.5">
-                  <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
+              <p key={plan.rule.id} className="mt-0.5 flex items-start gap-1.5 text-sm text-gray-600">
+                <CalendarClock size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
+                {/* Bọc chữ trong một span: để trần trong flex thì mỗi đoạn thành một cột, vỡ dòng trên màn hẹp */}
+                <span>
                   {debt.direction === 'lent' ? 'Tự thu' : 'Tự trả'}{' '}
                   <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.rule.amount)}</span> ngày {plan.rule.dayOfMonth} hằng tháng
-                </p>
-                <div className="space-y-0.5 pl-5">
-                  <PlanSchedule plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
-                </div>
-              </div>
+                </span>
+              </p>
             ))}
         </div>
         <button
@@ -164,6 +162,12 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = 
           />
         </div>
       </div>
+
+      {/* Lịch tự trả / góp: dải tháng, dự kiến xong, hoãn kỳ */}
+      {!progress.isPaidOff &&
+        autoPlans.map((plan) => (
+          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
+        ))}
 
       {!progress.isPaidOff && (
         <form action={payAction} className="space-y-2 rounded-lg bg-gray-50 p-3" noValidate>

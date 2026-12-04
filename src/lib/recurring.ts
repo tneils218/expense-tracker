@@ -318,12 +318,13 @@ export interface AutoPlan {
   next: string | null
   skipped: string[]
   estimate: PayoffEstimate | null
+  timeline: PlanTimeline
 }
 
 export function autoPlanOf(
   rule: Recurring,
   remaining: number | null,
-  records: readonly { recurringId?: string; date: string }[],
+  records: readonly { recurringId?: string; date: string; amount: number }[],
   today: string,
 ): AutoPlan {
   return {
@@ -331,6 +332,7 @@ export function autoPlanOf(
     next: nextOccurrence(rule, today),
     skipped: skippedDates(rule, records, today),
     estimate: payoffEstimate(rule, remaining, today),
+    timeline: planTimeline(rule, remaining, records, today),
   }
 }
 
@@ -338,4 +340,71 @@ export function autoPlanOf(
 export function payoffLabel(rule: Recurring): string {
   if (rule.kind === 'saving') return 'Dự kiến đạt mục tiêu'
   return rule.kind === 'income' ? 'Dự kiến thu đủ' : 'Dự kiến trả xong'
+}
+
+export type TimelineState = 'done' | 'skipped' | 'next' | 'planned' | 'final'
+
+export interface TimelineItem {
+  period: string
+  /** Ngày ghi theo lịch của kỳ đó */
+  date: string
+  state: TimelineState
+  /** Số sẽ ghi (kỳ sắp tới; kỳ cuối có thể nhỏ hơn số định kỳ) hoặc đã ghi (kỳ đã xong) */
+  amount: number
+}
+
+export interface PlanTimeline {
+  items: TimelineItem[]
+  /** Số kỳ sắp tới bị lược giữa kỳ cuối hiển thị và kỳ xong (hiện thành "…") */
+  hidden: number
+}
+
+/**
+ * Dải lịch theo tháng cho khoản tự trả / thu / góp: tối đa `recent` kỳ đã ghi gần nhất, các kỳ đang hoãn,
+ * rồi các kỳ sắp tới. Có `remaining` thì kỳ cuối là "xong"; dài quá `upcoming` kỳ thì lược bớt ở giữa.
+ */
+export function planTimeline(
+  rule: Recurring,
+  remaining: number | null,
+  records: readonly { recurringId?: string; date: string; amount: number }[],
+  today: string,
+  { recent = 2, upcoming = 5 }: { recent?: number; upcoming?: number } = {},
+): PlanTimeline {
+  const items: TimelineItem[] = []
+
+  const doneByPeriod = new Map<string, number>()
+  for (const r of records) {
+    if (r.recurringId !== rule.id) continue
+    const period = toMonthKey(r.date)
+    doneByPeriod.set(period, (doneByPeriod.get(period) ?? 0) + r.amount)
+  }
+  for (const period of [...doneByPeriod.keys()].sort().slice(-recent)) {
+    items.push({ period, date: scheduledDate(period, rule.dayOfMonth), state: 'done', amount: doneByPeriod.get(period) ?? 0 })
+  }
+
+  for (const date of skippedDates(rule, records, today)) {
+    items.push({ period: toMonthKey(date), date, state: 'skipped', amount: 0 })
+  }
+
+  const first = nextPeriod(rule, today)
+  if (first === null || (remaining !== null && remaining <= 0)) return { items, hidden: 0 }
+
+  // Số tiền từng kỳ sắp tới: khoản thường mỗi kỳ đúng số định kỳ; có `remaining` thì kỳ cuối lấy phần còn lại
+  const total = remaining === null ? upcoming : Math.ceil(remaining / rule.amount)
+  const amountAt = (i: number) => (remaining === null ? rule.amount : Math.min(rule.amount, remaining - i * rule.amount))
+  const upcomingItem = (i: number): TimelineItem => {
+    const period = addMonths(first, i)
+    const isFinal = remaining !== null && i === total - 1
+    return { period, date: scheduledDate(period, rule.dayOfMonth), state: isFinal ? 'final' : i === 0 ? 'next' : 'planned', amount: amountAt(i) }
+  }
+
+  if (total <= upcoming) {
+    for (let i = 0; i < total; i++) items.push(upcomingItem(i))
+    return { items, hidden: 0 }
+  }
+  // Dài: hiện (upcoming − 1) kỳ đầu, "…", rồi kỳ xong
+  for (let i = 0; i < upcoming - 1; i++) items.push(upcomingItem(i))
+  if (remaining === null) return { items, hidden: 0 }
+  items.push(upcomingItem(total - 1))
+  return { items, hidden: total - upcoming }
 }

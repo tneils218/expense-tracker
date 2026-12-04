@@ -362,6 +362,9 @@ describe('<App />', () => {
 
     await user.click(within(card).getByRole('button', { name: `Hoãn kỳ 01/${month(1)} của Trả nợ Ngọc` }))
     expect(await within(card).findByText(new RegExp(`Đã hoãn kỳ 01/${month(1)}`))).toBeInTheDocument()
+    // Dải lịch: tháng hoãn có chữ "hoãn", lần tới dời sang tháng sau
+    expect(within(card).getByText(`Tháng ${month(1)}: hoãn`)).toBeInTheDocument()
+    expect(within(card).getByText(`Tháng ${month(2)}: lần tới, 5.000.000 ₫`, { normalizer: (t) => t.replace(/\s/g, ' ') })).toBeInTheDocument()
     expect(within(card).getByText(`01/${month(13)}`)).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: `Hoãn thêm kỳ 01/${month(2)} của Trả nợ Ngọc` })).toBeInTheDocument()
 

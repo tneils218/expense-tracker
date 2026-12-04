@@ -99,15 +99,12 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
           {goal.note && <p className="truncate text-sm text-gray-600">{goal.note}</p>}
           {!progress.isReached &&
             autoPlans.map((plan) => (
-              <div key={plan.rule.id} className="mt-0.5 space-y-0.5 text-sm text-gray-600">
-                <p className="flex items-center gap-1.5">
-                  <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
+              <p key={plan.rule.id} className="mt-0.5 flex items-start gap-1.5 text-sm text-gray-600">
+                <CalendarClock size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
+                <span>
                   Tự góp <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.rule.amount)}</span> ngày {plan.rule.dayOfMonth} hằng tháng
-                </p>
-                <div className="space-y-0.5 pl-5">
-                  <PlanSchedule plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
-                </div>
-              </div>
+                </span>
+              </p>
             ))}
         </div>
         <button
@@ -162,6 +159,12 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
           </p>
         )}
       </div>
+
+      {/* Lịch tự trả / góp: dải tháng, dự kiến xong, hoãn kỳ */}
+      {!progress.isReached &&
+        autoPlans.map((plan) => (
+          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
+        ))}
 
       <form action={contributeAction} className="space-y-2 rounded-lg bg-gray-50 p-3" noValidate>
         <div className="grid items-start gap-2 sm:grid-cols-[1fr_auto_auto]">
