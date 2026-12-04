@@ -9,6 +9,7 @@ import {
   deleteGoal,
   deleteDebt,
   deleteRecurring,
+  deleteTransaction,
   insertContribution,
   insertDebt,
   insertGoal,
@@ -124,6 +125,17 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     try {
       const tx = await insertTransaction(input)
       startTransition(() => setTransactions((prev) => [tx, ...prev]))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  /** Xóa giao dịch nhập tay; DB xóa theo các dòng điều chỉnh của nó → làm y như vậy ở state */
+  const handleDeleteTransaction = async (id: string) => {
+    try {
+      await deleteTransaction(id)
+      startTransition(() => setTransactions((prev) => withoutOrphanAdjustments(prev.filter((tx) => tx.id !== id))))
       return null
     } catch (e) {
       return errorMessage(e)
@@ -391,6 +403,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             recurring={recurring}
             debtNames={debtNames}
             onAdd={handleAdd}
+            onDelete={handleDeleteTransaction}
             debtRemaining={new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))}
             contributions={contributions}
             goalNames={goalNames}

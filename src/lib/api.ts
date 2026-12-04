@@ -88,6 +88,17 @@ export async function insertTransaction(input: TransactionInput): Promise<Transa
   return tx
 }
 
+/**
+ * Xóa giao dịch nhập tay (nhập nhầm cả giao dịch); các dòng điều chỉnh của nó xóa theo (on delete cascade).
+ * Lần tự ghi của khoản định kỳ và dòng điều chỉnh không xóa được (policy RLS).
+ */
+export async function deleteTransaction(id: string): Promise<void> {
+  // RLS chặn xóa không báo lỗi mà chỉ xóa 0 dòng → lấy lại dòng đã xóa để biết có xóa thật không.
+  const { data, error } = await supabase.from('transactions').delete().eq('id', id).select('id')
+  if (error) fail('Xóa giao dịch', error)
+  if (data.length === 0) throw new Error('Không xóa được: giao dịch do khoản định kỳ tự ghi thì hoãn ở trang Định kỳ.')
+}
+
 export async function insertDebt(input: DebtInput): Promise<Debt> {
   const { data, error } = await supabase.from('debts').insert(debtToInsert(input)).select().single()
   if (error) fail('Lưu khoản nợ', error)

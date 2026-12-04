@@ -1,5 +1,5 @@
 import type { Transaction } from '../types/transaction'
-import { adjustmentFor, adjustmentLabel, effectiveAmount, parseAdjustForm, settledTransactions, withoutOrphanAdjustments } from './adjust'
+import { adjustmentFor, adjustmentLabel, effectiveAmount, isAdjusted, parseAdjustForm, settledTransactions, withoutOrphanAdjustments } from './adjust'
 import { summarize } from './summary'
 import { isTransaction } from './validate'
 
@@ -36,6 +36,11 @@ describe('dòng điều chỉnh', () => {
     expect(parseAdjustForm(form({ amount: '-1' }), 500_000)).toMatch(/Nhập số tiền đúng/)
     expect(parseAdjustForm(form({ amount: '500000' }), 500_000)).toMatch(/không cần điều chỉnh/)
     expect(parseAdjustForm(form({ amount: '7000000' }), 5_000_000, 1_000_000)).toMatch(/tối đa 1\.000\.000/)
+  })
+
+  it('isAdjusted: đã có dòng điều chỉnh trỏ về giao dịch', () => {
+    expect(isAdjusted(food, [food, adj])).toBe(true)
+    expect(isAdjusted(food, [food])).toBe(false)
   })
 
   it('settledTransactions: gốc mang số đã điều chỉnh, bỏ dòng điều chỉnh', () => {

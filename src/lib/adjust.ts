@@ -1,6 +1,6 @@
 // Dòng điều chỉnh (adjusts_id): dòng chênh lệch trỏ về giao dịch gốc, số đúng = gốc + các dòng điều chỉnh.
-// Giao dịch không sửa / xóa được. Nhập tay sai → Điều chỉnh trong sổ Chi tiêu (ghi dòng chênh lệch);
-// lần tự ghi của khoản định kỳ → hoãn / bỏ hoãn ở trang Định kỳ (dòng hoàn lại / ghi lại).
+// Giao dịch không sửa được. Nhập tay sai → Điều chỉnh MỘT lần (ghi dòng chênh lệch) hoặc xóa hẳn (nhập nhầm cả
+// giao dịch, số đúng = 0); lần tự ghi của khoản định kỳ → hoãn / bỏ hoãn ở trang Định kỳ (dòng hoàn lại / ghi lại).
 import type { Transaction, TransactionInput } from '../types/transaction'
 import { formatVND } from './format'
 import { formText } from './transactionForm'
@@ -9,6 +9,12 @@ import { formText } from './transactionForm'
 export function effectiveAmount(original: Transaction, transactions: readonly Transaction[]): number {
   return transactions.reduce((sum, tx) => (tx.adjustsId === original.id ? sum + tx.amount : sum), original.amount)
 }
+
+/** Đã có dòng điều chỉnh trỏ về giao dịch này */
+export function isAdjusted(original: Transaction, transactions: readonly Transaction[]): boolean {
+  return transactions.some((tx) => tx.adjustsId === original.id)
+}
+
 
 /** Giao dịch gốc với số đã tính các dòng điều chỉnh (bỏ chính các dòng điều chỉnh) — để xem kỳ nào đã hoàn lại */
 export function settledTransactions(transactions: readonly Transaction[]): Transaction[] {

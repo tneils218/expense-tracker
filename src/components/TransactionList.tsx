@@ -1,6 +1,6 @@
-import { CalendarSync, PiggyBank, Repeat, SlidersHorizontal } from 'lucide-react'
+import { PiggyBank, Repeat, SlidersHorizontal } from 'lucide-react'
 import { startTransition, useState } from 'react'
-import { adjustmentLabel, effectiveAmount } from '../lib/adjust'
+import { adjustmentLabel, effectiveAmount, isAdjusted } from '../lib/adjust'
 import { isDebtLinked } from '../lib/debt'
 import { formatDayHeading, formatVND } from '../lib/format'
 import { transactionLabel } from '../lib/labels'
@@ -21,6 +21,8 @@ interface Props {
    * Dòng điều chỉnh là một giao dịch mới → App lưu như mọi giao dịch khác.
    */
   onAdjust: (input: TransactionInput) => Promise<string | null>
+  /** Xóa hẳn giao dịch nhập tay (nhập nhầm cả giao dịch); trả về thông báo lỗi hoặc null */
+  onDelete: (id: string) => Promise<string | null>
   /** id khoản nợ → số còn lại, để lần trả / thu không bị điều chỉnh tăng quá số nợ */
   debtRemaining?: ReadonlyMap<string, number>
   /** id khoản nợ → tên chủ nợ, để hiện "Trả nợ Ngân hàng ACB" */
@@ -39,8 +41,18 @@ const rowButton = `grid size-8 shrink-0 place-items-center rounded-full text-gra
 function GoToLink({ href, name, hint }: { href: string; name: string; hint: string }) {
   return (
     <Link href={href} aria-label={name} title={hint} className={rowButton}>
-      <CalendarSync size={15} aria-hidden="true" />
+      <SlidersHorizontal size={15} aria-hidden="true" />
     </Link>
+  )
+}
+
+/** Dòng điều chỉnh của giao dịch nhập tay: không thao tác riêng (thao tác ở giao dịch gốc) */
+function AdjustmentMark() {
+  const reason = 'Dòng điều chỉnh: thao tác ở giao dịch gốc'
+  return (
+    <span role="img" aria-label={reason} title={reason} className="grid size-8 shrink-0 cursor-help place-items-center text-gray-300">
+      <SlidersHorizontal size={15} aria-hidden="true" />
+    </span>
   )
 }
 
@@ -87,12 +99,13 @@ function SavingRow({ contribution: c, goalName }: { contribution: GoalContributi
 
 /**
  * Sổ giao dịch: ghi nhận tiền vào / ra, không sửa / xóa dòng nào (số liệu tiền phải nhất quán).
- * - Giao dịch nhập tay: nút Điều chỉnh → ghi thêm dòng chênh lệch.
+ * - Giao dịch nhập tay: nút Điều chỉnh → điều chỉnh một lần (ghi dòng chênh lệch) hoặc xóa hẳn (nhập nhầm).
  * - Giao dịch khoản định kỳ tự ghi (và dòng hoãn / bỏ hoãn của nó): thao tác ở trang Định kỳ.
  */
 export function TransactionList({
   transactions,
   onAdjust,
+  onDelete,
   debtRemaining = new Map(),
   emptyMessage,
   debtNames,
@@ -156,8 +169,7 @@ export function TransactionList({
                               hint="Hoãn / bỏ hoãn kỳ tự ghi ở trang Định kỳ"
                             />
                           ) : (
-                            // Luôn điều chỉnh giao dịch gốc, không điều chỉnh dòng điều chỉnh
-                            <span aria-hidden="true" className="size-8 shrink-0" />
+                            <AdjustmentMark />
                           )
                         }
                       />
@@ -168,7 +180,11 @@ export function TransactionList({
                 const amountText = `${tx.kind === 'expense' ? '−' : '+'}${formatVND(tx.amount)}`
                 const current = effectiveAmount(tx, transactions)
                 const adjusted =
-                  current === tx.amount ? undefined : tx.recurringId && current === 0 ? 'Đã hoãn kỳ này, đã hoàn lại' : `Đã điều chỉnh còn ${formatVND(current)}`
+                  current === tx.amount && !isAdjusted(tx, transactions)
+                    ? undefined
+                    : tx.recurringId && current === 0
+                      ? 'Đã hoãn kỳ này, đã hoàn lại'
+                      : `Đã điều chỉnh còn ${formatVND(current)}`
                 return (
                   <li key={ledgerItemId(item)}>
                     <TransactionRow
@@ -187,7 +203,7 @@ export function TransactionList({
                             type="button"
                             onClick={() => setAdjusting(tx)}
                             aria-label={`Điều chỉnh ${label} ${amountText} ngày ${tx.date}`}
-                            title="Điều chỉnh (giao dịch không sửa, không xóa được)"
+                            title={isAdjusted(tx, transactions) ? 'Đã điều chỉnh một lần: chỉ còn xóa' : 'Điều chỉnh hoặc xóa'}
                             className={rowButton}
                           >
                             <SlidersHorizontal size={15} aria-hidden="true" />
@@ -210,9 +226,15 @@ export function TransactionList({
             label={transactionLabel(adjusting, debtNames)}
             current={effectiveAmount(adjusting, transactions)}
             maxIncrease={isDebtLinked(adjusting) && adjusting.debtId !== null ? (debtRemaining.get(adjusting.debtId) ?? null) : null}
+            canAdjust={!isAdjusted(adjusting, transactions)}
             onSubmit={async (input) => {
               const error = await onAdjust(input)
               // Cập nhật state sau await → bọc startTransition (vẫn trong action của form)
+              if (!error) startTransition(() => setAdjusting(null))
+              return error
+            }}
+            onDelete={async () => {
+              const error = await onDelete(adjusting.id)
               if (!error) startTransition(() => setAdjusting(null))
               return error
             }}

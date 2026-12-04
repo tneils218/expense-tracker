@@ -48,9 +48,25 @@ export async function fetchUserData(): Promise<UserData> {
 
 export async function insertTransaction(input: TransactionInput): Promise<Transaction> {
   await network()
+  // Giống trigger check_adjustment: giao dịch nhập tay chỉ điều chỉnh một lần
+  const original = input.adjustsId === undefined ? undefined : mine().transactions.find((tx) => tx.id === input.adjustsId)
+  if (original && original.recurringId === undefined && mine().transactions.some((tx) => tx.adjustsId === original.id)) {
+    throw new Error('Lưu giao dịch thất bại: giao dịch này đã điều chỉnh, không điều chỉnh lại được.')
+  }
   const tx = { ...input, id: crypto.randomUUID() }
   mine().transactions.unshift(tx)
   return tx
+}
+
+export async function deleteTransaction(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  // Giống policy RLS: chỉ xóa giao dịch gốc nhập tay; dòng điều chỉnh xóa theo
+  const tx = data.transactions.find((t) => t.id === id)
+  if (!tx || tx.recurringId !== undefined || tx.adjustsId !== undefined) {
+    throw new Error('Không xóa được: giao dịch do khoản định kỳ tự ghi thì hoãn ở trang Định kỳ.')
+  }
+  data.transactions = withoutOrphanAdjustments(data.transactions.filter((t) => t.id !== id))
 }
 
 export async function insertDebt(input: DebtInput): Promise<Debt> {
