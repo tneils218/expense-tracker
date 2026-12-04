@@ -32,7 +32,7 @@ const KINDS: readonly { value: Kind; label: string }[] = [
   { value: 'income', label: 'Khoản thu' },
 ]
 
-/** Thêm giao dịch. Giao dịch đã lưu chỉ được ghi nhận, không sửa / xóa. */
+/** Thêm giao dịch. Giao dịch đã lưu không sửa / xóa được — nhập sai thì Điều chỉnh (AdjustForm) trong sổ. */
 export function TransactionForm({ onSubmit }: Props) {
   // `kind` controlled vì nó quyết định nhóm lựa chọn nào được hiển thị.
   const [kind, setKind] = useState<Kind>('expense')

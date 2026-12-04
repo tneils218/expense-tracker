@@ -1,5 +1,5 @@
 import type { Transaction } from '../types/transaction'
-import { adjustmentFor, adjustmentLabel, effectiveAmount, settledTransactions, withoutOrphanAdjustments } from './adjust'
+import { adjustmentFor, adjustmentLabel, effectiveAmount, parseAdjustForm, settledTransactions, withoutOrphanAdjustments } from './adjust'
 import { summarize } from './summary'
 import { isTransaction } from './validate'
 
@@ -22,6 +22,20 @@ describe('dòng điều chỉnh', () => {
     expect(adjustmentLabel({ ...adj, amount: -1 }, payment)).toBe('Hoãn kỳ')
     expect(adjustmentLabel({ ...adj, amount: 1 }, payment)).toBe('Bỏ hoãn kỳ')
     expect(adjustmentLabel(adj, food)).toBe('Điều chỉnh')
+  })
+
+  it('form: số đúng ≥ 0, khác số hiện tại, không tăng quá số nợ còn lại', () => {
+    const form = (fields: Record<string, string>) => {
+      const fd = new FormData()
+      for (const [k, v] of Object.entries(fields)) fd.set(k, v)
+      return fd
+    }
+    expect(parseAdjustForm(form({ amount: '50000', note: '' }), 500_000)).toEqual({ correct: 50_000 })
+    expect(parseAdjustForm(form({ amount: '0', note: 'Không có thật' }), 500_000)).toEqual({ correct: 0, note: 'Không có thật' })
+    expect(parseAdjustForm(form({ amount: '' }), 500_000)).toMatch(/Nhập số tiền đúng/)
+    expect(parseAdjustForm(form({ amount: '-1' }), 500_000)).toMatch(/Nhập số tiền đúng/)
+    expect(parseAdjustForm(form({ amount: '500000' }), 500_000)).toMatch(/không cần điều chỉnh/)
+    expect(parseAdjustForm(form({ amount: '7000000' }), 5_000_000, 1_000_000)).toMatch(/tối đa 1\.000\.000/)
   })
 
   it('settledTransactions: gốc mang số đã điều chỉnh, bỏ dòng điều chỉnh', () => {

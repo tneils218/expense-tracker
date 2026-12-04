@@ -20,7 +20,7 @@ import {
   updateGoal,
   updateRecurring,
 } from './lib/api'
-import { isDebtLinked } from './lib/debt'
+import { debtProgress, isDebtLinked } from './lib/debt'
 import { todayISO } from './lib/format'
 import { adjustmentFor, withoutOrphanAdjustments } from './lib/adjust'
 import { DEBT_COPY } from './lib/labels'
@@ -391,6 +391,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             recurring={recurring}
             debtNames={debtNames}
             onAdd={handleAdd}
+            debtRemaining={new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))}
             contributions={contributions}
             goalNames={goalNames}
           />
