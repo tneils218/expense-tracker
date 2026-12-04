@@ -92,8 +92,8 @@ export async function deleteDebt(id: string): Promise<void> {
   await network()
   const data = mine()
   data.debts = data.debts.filter((d) => d.id !== id)
-  // on delete set null
-  data.transactions = data.transactions.map((t) => (isDebtLinked(t) && t.debtId === id ? { ...t, debtId: null } : t))
+  // on delete cascade
+  data.transactions = data.transactions.filter((t) => !(isDebtLinked(t) && t.debtId === id))
 }
 
 export async function insertRecurring(input: RecurringInput): Promise<Recurring> {
@@ -127,12 +127,8 @@ export async function deleteRecurring(id: string): Promise<void> {
   await network()
   const data = mine()
   data.recurring = data.recurring.filter((r) => r.id !== id)
-  // on delete set null
-  data.transactions = data.transactions.map((t) => {
-    if (t.recurringId !== id) return t
-    const { recurringId: _drop, ...rest } = t
-    return rest
-  })
+  // on delete cascade
+  data.transactions = data.transactions.filter((t) => t.recurringId !== id)
 }
 
 export async function applyRecurring(rule: Recurring, today: string): Promise<AppliedRecurring> {

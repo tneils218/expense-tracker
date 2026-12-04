@@ -234,10 +234,8 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       await deleteDebt(id)
       startTransition(() => {
         setDebts((prev) => prev.filter((d) => d.id !== id))
-        // DB đặt debt_id = null cho các lần đã trả (on delete set null) → làm y như vậy ở state.
-        setTransactions((prev) =>
-          prev.map((tx) => (isDebtLinked(tx) && tx.debtId === id ? { ...tx, debtId: null } : tx)),
-        )
+        // DB xóa luôn các lần trả / thu của khoản này (on delete cascade) → làm y như vậy ở state.
+        setTransactions((prev) => prev.filter((tx) => !(isDebtLinked(tx) && tx.debtId === id)))
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -309,14 +307,8 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       await deleteRecurring(id)
       startTransition(() => {
         setRecurring((prev) => prev.filter((r) => r.id !== id))
-        // DB đặt recurring_id = null (on delete set null); giao dịch đã ghi vẫn giữ.
-        setTransactions((prev) =>
-          prev.map((tx) => {
-            if (tx.recurringId !== id) return tx
-            const { recurringId: _removed, ...rest } = tx
-            return rest
-          }),
-        )
+        // DB xóa luôn các giao dịch đã tạo từ khoản này (on delete cascade).
+        setTransactions((prev) => prev.filter((tx) => tx.recurringId !== id))
       })
     } catch (e) {
       setError(errorMessage(e))

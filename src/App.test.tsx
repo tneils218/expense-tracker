@@ -184,7 +184,7 @@ describe('<App />', () => {
     expect(await screen.findByText(/chưa tạo được giao dịch: Tạo giao dịch định kỳ thất bại/)).toBeInTheDocument()
   })
 
-  it('lần trả nợ không xóa được khi khoản nợ còn; xóa khoản nợ thì xóa được', async () => {
+  it('lần trả nợ không xóa lẻ được; xóa khoản nợ thì xóa luôn các lần trả', async () => {
     const user = userEvent.setup()
     render(<App />)
     await register(user, 'An', 'an@vd.vn')
@@ -205,7 +205,6 @@ describe('<App />', () => {
     await screen.findByText(/Chưa có khoản nợ nào/)
 
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    await user.click(await screen.findByRole('button', { name: /^Xóa Trả nợ/ }))
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
@@ -265,10 +264,9 @@ describe('<App />', () => {
 
     await user.click(screen.getByRole('button', { name: 'Xóa Tiền nhà' }))
     expect(await screen.findByText(/Chưa có khoản định kỳ nào/)).toBeInTheDocument()
-    // Giao dịch đã ghi vẫn giữ, chỉ bỏ dấu định kỳ
+    // Xóa khoản định kỳ thì xóa luôn các giao dịch đã tạo từ nó
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    expect(screen.queryAllByText('(định kỳ)')).toHaveLength(0)
-    expect(screen.getAllByText('Tiền nhà')).toHaveLength(3)
+    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
   it('sửa giao dịch qua hộp thoại', async () => {
