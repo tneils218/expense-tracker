@@ -22,9 +22,9 @@ import {
 } from './lib/api'
 import { isDebtLinked } from './lib/debt'
 import { todayISO } from './lib/format'
-import { withoutOrphanAdjustments } from './lib/adjust'
+import { adjustmentFor, withoutOrphanAdjustments } from './lib/adjust'
 import { DEBT_COPY } from './lib/labels'
-import { isRecurringDebt, resumedLastPeriod, ruleRemaining, skippedLastPeriod, unskippedLastPeriod } from './lib/recurring'
+import { isRecurringDebt, recordedSkip, resumedLastPeriod, ruleRemaining, skippedLastPeriod, unskippedLastPeriod } from './lib/recurring'
 import { colorTransition, focusRing } from './lib/styles'
 import { invalidateUserData, loadUserData } from './lib/userDataResource'
 import { DashboardPage } from './pages/DashboardPage'
@@ -38,7 +38,7 @@ import { SavingsPage } from './pages/SavingsPage'
 import type { User } from './types/auth'
 import type { Debt, DebtInput } from './types/debt'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from './types/goal'
-import type { NewTarget, Recurring, RecurringInput } from './types/recurring'
+import type { NewTarget, Recurring, RecurringInput, SkipAction } from './types/recurring'
 import type { RegularExpenseCategory, Transaction, TransactionInput } from './types/transaction'
 
 export default function App() {
@@ -304,10 +304,38 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
-  /** Hoãn kỳ tới (app bỏ qua kỳ đó, lịch dời một tháng) hoặc bỏ hoãn kỳ hoãn gần nhất. */
-  const handleSkipRecurring = async (rule: Recurring, skip: boolean) => {
+  /**
+   * skip / unskip: hoãn kỳ tới (app bỏ qua kỳ đó, lịch dời một tháng) / bỏ hoãn kỳ hoãn gần nhất.
+   * reverse / restore: kỳ đã tự ghi (quên hoãn trước ngày đến hạn) — giao dịch không xóa được nên ghi thêm
+   * dòng hoàn lại / dòng ghi lại trỏ về lần tự ghi đó.
+   */
+  const handleSkipRecurring = async (rule: Recurring, action: SkipAction) => {
     try {
-      const lastPeriod = skip ? skippedLastPeriod(rule, todayISO()) : unskippedLastPeriod(rule)
+      if (action === 'reverse' || action === 'restore') {
+        const remaining = remainingOf(rule)
+        const recorded = recordedSkip(rule, transactions, remaining, todayISO())
+        // Hết hạn hoãn / đã đổi trạng thái ở thao tác khác → bỏ qua
+        if (recorded === null || recorded.skipped !== (action === 'restore')) return
+        const reverse = action === 'reverse'
+        const tx = await insertTransaction(
+          adjustmentFor(
+            recorded.tx,
+            reverse ? -recorded.amount : recorded.amount,
+            reverse ? 'Hoàn lại lần tự ghi, kỳ này hoãn' : 'Bỏ hoãn, ghi lại lần tự ghi',
+          ),
+        )
+        // Khoản nợ: hoãn lần trả cuối (đã đủ nên khoản định kỳ đã tự dừng) → chạy lại để tháng sau tự trả;
+        // bỏ hoãn mà đủ lại → dừng như cũ. Khoản thường không đổi trạng thái.
+        const active =
+          remaining === null ? rule.active : reverse ? rule.active || remaining === 0 : rule.active && remaining - recorded.amount > 0
+        const updated = active === rule.active ? rule : await updateRecurring(rule.id, { active, lastPeriod: rule.lastPeriod })
+        startTransition(() => {
+          setTransactions((prev) => [tx, ...prev])
+          replaceRule(updated)
+        })
+        return
+      }
+      const lastPeriod = action === 'skip' ? skippedLastPeriod(rule, todayISO()) : unskippedLastPeriod(rule)
       const updated = await updateRecurring(rule.id, { active: rule.active, lastPeriod })
       startTransition(() => replaceRule(updated))
     } catch (e) {

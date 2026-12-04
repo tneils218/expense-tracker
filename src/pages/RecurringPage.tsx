@@ -9,7 +9,7 @@ import { autoPlanOf, isRecurringDebt, recurringTotals, ruleRemaining, sortRecurr
 import { focusRing } from '../lib/styles'
 import type { Debt } from '../types/debt'
 import type { GoalContribution, SavingsGoal } from '../types/goal'
-import type { NewTarget, Recurring, RecurringInput } from '../types/recurring'
+import type { NewTarget, Recurring, RecurringInput, SkipAction } from '../types/recurring'
 import type { Transaction } from '../types/transaction'
 
 interface Props {
@@ -24,7 +24,7 @@ interface Props {
   onAdd: (input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
   onToggle: (rule: Recurring) => Promise<void>
   /** Hoãn kỳ tới / bỏ hoãn */
-  onSkip: (rule: Recurring, skip: boolean) => Promise<void>
+  onSkip: (rule: Recurring, action: SkipAction) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onEdit: (id: string, input: RecurringInput, newTarget?: NewTarget) => Promise<string | null>
 }
@@ -105,8 +105,8 @@ export function RecurringPage({ rules, debts, transactions, goals, contributions
               <li key={rule.id}>
                 <RecurringItem
                   rule={rule}
-                  plan={autoPlanOf(rule, ruleRemaining(rule, ctx, today), rule.kind === 'saving' ? contributions : transactions, today)}
-                  onSkip={(skip) => onSkip(rule, skip)}
+                  plan={autoPlanOf(rule, ruleRemaining(rule, ctx, today), { transactions, contributions }, today)}
+                  onSkip={(action) => onSkip(rule, action)}
                   targetName={targetName(rule)}
                   settled={!rule.active && ruleRemaining(rule, ctx, today) === 0}
                   debtOptions={options}

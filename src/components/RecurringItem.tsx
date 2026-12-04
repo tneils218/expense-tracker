@@ -7,7 +7,7 @@ import { colorTransition, focusRing } from '../lib/styles'
 import type { DebtOption } from '../lib/debt'
 import type { GoalOption } from '../lib/goals'
 import type { AutoPlan } from '../lib/recurring'
-import type { NewTarget, Recurring, RecurringInput } from '../types/recurring'
+import type { NewTarget, Recurring, RecurringInput, SkipAction } from '../types/recurring'
 import { EditDialog } from './EditDialog'
 import { PlanSchedule } from './PlanSchedule'
 import { RecurringForm } from './RecurringForm'
@@ -16,8 +16,8 @@ interface Props {
   rule: Recurring
   /** Lịch đã tính: lần tới (null khi tạm dừng), kỳ đang hoãn, dự kiến xong */
   plan: AutoPlan
-  /** Hoãn kỳ tới (true) / bỏ hoãn (false) */
-  onSkip: (skip: boolean) => Promise<void>
+  /** Hoãn / bỏ hoãn kỳ tới, hoặc kỳ đã tự ghi */
+  onSkip: (action: SkipAction) => Promise<void>
   onToggle: () => Promise<void>
   onDelete: () => Promise<void>
   /** Lưu bản sửa; trả về thông báo lỗi hoặc null */

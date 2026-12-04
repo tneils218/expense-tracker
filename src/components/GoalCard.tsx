@@ -6,7 +6,7 @@ import { colorTransition, controlClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
 import type { AutoPlan } from '../lib/recurring'
-import type { Recurring } from '../types/recurring'
+import type { Recurring, SkipAction } from '../types/recurring'
 import { AmountInput } from './AmountInput'
 import { DatePicker } from './DatePicker'
 import { EditDialog } from './EditDialog'
@@ -27,8 +27,8 @@ interface Props {
   onDelete: () => Promise<void>
   /** Khoản định kỳ đang tự góp cho mục tiêu này */
   autoPlans?: readonly AutoPlan[]
-  /** Hoãn kỳ tới (skip = true) / bỏ hoãn (false) của một khoản định kỳ */
-  onSkip?: (rule: Recurring, skip: boolean) => Promise<void>
+  /** Hoãn kỳ tới / bỏ hoãn của một khoản định kỳ */
+  onSkip?: (rule: Recurring, action: SkipAction) => Promise<void>
 }
 
 /** Huy hiệu trạng thái: luôn có icon + chữ, không chỉ dựa vào màu. */
@@ -163,7 +163,7 @@ export function GoalCard({ goal, progress, history, onContribute, onEdit, onDele
       {/* Lịch tự trả / góp: dải tháng, dự kiến xong, hoãn kỳ */}
       {!progress.isReached &&
         autoPlans.map((plan) => (
-          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
+          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(action) => onSkip(plan.rule, action)} />
         ))}
 
       <form action={contributeAction} className="space-y-2 rounded-lg bg-gray-50 p-3" noValidate>

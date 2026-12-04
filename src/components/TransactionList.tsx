@@ -1,5 +1,5 @@
 import { PiggyBank, Repeat } from 'lucide-react'
-import { effectiveAmount } from '../lib/adjust'
+import { adjustmentLabel, effectiveAmount } from '../lib/adjust'
 import { formatDayHeading, formatVND } from '../lib/format'
 import { transactionLabel } from '../lib/labels'
 import { groupByDay, ledgerItemId } from '../lib/ledger'
@@ -89,10 +89,10 @@ export function TransactionList({ transactions, emptyMessage, debtNames, contrib
                   )
                 }
                 const tx = item.tx
-                // Dòng điều chỉnh (dữ liệu cũ, adjustsId): hiện nhãn của giao dịch gốc
+                // Dòng điều chỉnh (adjustsId): hoãn / bỏ hoãn kỳ đã tự ghi, kèm nhãn của giao dịch gốc
                 if (tx.adjustsId !== undefined) {
                   const original = byId.get(tx.adjustsId)
-                  const label = `Điều chỉnh ${transactionLabel(tx, debtNames)}`
+                  const label = `${adjustmentLabel(tx, original)} ${transactionLabel(tx, debtNames)}`
                   return (
                     <li key={ledgerItemId(item)}>
                       <TransactionRow
@@ -105,7 +105,8 @@ export function TransactionList({ transactions, emptyMessage, debtNames, contrib
                 }
                 const label = transactionLabel(tx, debtNames)
                 const current = effectiveAmount(tx, transactions)
-                const adjusted = current !== tx.amount ? `Đã điều chỉnh còn ${formatVND(current)}` : undefined
+                const adjusted =
+                  current === tx.amount ? undefined : tx.recurringId && current === 0 ? 'Đã hoãn kỳ này, đã hoàn lại' : `Đã điều chỉnh còn ${formatVND(current)}`
                 return (
                   <li key={ledgerItemId(item)}>
                     <TransactionRow

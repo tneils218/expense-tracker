@@ -3,6 +3,7 @@ import type { Debt } from '../types/debt'
 import type { Occurrence, PlannedOccurrence, Recurring, RecurringDebt, RecurringInput } from '../types/recurring'
 import type { GoalContribution, SavingsGoal } from '../types/goal'
 import type { DistributiveOmit, Transaction } from '../types/transaction'
+import { effectiveAmount, settledTransactions } from './adjust'
 import { addMonths, daysInMonth } from './dashboard'
 import { debtProgress } from './debt'
 import { goalSaved } from './goals'
@@ -312,25 +313,66 @@ export function planOccurrences(rule: Recurring, today: string, remaining: numbe
   return { occurrences, lastPeriod, settled: left <= 0 }
 }
 
+/**
+ * Kỳ gần nhất app đã tự ghi (thu / chi / trả / thu nợ), còn hoãn được: quên bấm hoãn trước ngày đến hạn thì
+ * vẫn hoãn được cho tới trước ngày đến hạn của kỳ sau. Giao dịch không xóa được → hoãn = ghi thêm dòng hoàn lại.
+ */
+export interface RecordedSkip {
+  /** Lần tự ghi của kỳ đó */
+  tx: Transaction
+  /** Số hoàn lại khi hoãn / ghi lại khi bỏ hoãn */
+  amount: number
+  /** true = đã hoãn (đã có dòng hoàn lại) → chỉ còn bỏ hoãn */
+  skipped: boolean
+  /** Ngày đến hạn kỳ sau: từ ngày này kỳ đã ghi được chốt */
+  until: string
+}
+
+/**
+ * `remaining`: số nợ còn lại (null = khoản thường). Bỏ hoãn = ghi lại lần trả → không cho nếu khoản nợ đã được
+ * trả thêm ở chỗ khác tới mức không còn đủ. Tiết kiệm định kỳ không dùng cách này (nhập sai thì Góp / Rút).
+ */
+export function recordedSkip(rule: Recurring, transactions: readonly Transaction[], remaining: number | null, today: string): RecordedSkip | null {
+  if (rule.kind === 'saving') return null
+  let latest: Transaction | undefined
+  for (const tx of transactions) {
+    if (tx.recurringId === rule.id && tx.adjustsId === undefined && (latest === undefined || tx.date > latest.date)) latest = tx
+  }
+  if (latest === undefined) return null
+  const until = scheduledDate(addMonths(toMonthKey(latest.date), 1), rule.dayOfMonth)
+  if (today >= until) return null
+  const current = effectiveAmount(latest, transactions)
+  if (current > 0) return { tx: latest, amount: current, skipped: false, until }
+  if (remaining !== null && remaining < latest.amount) return null
+  return { tx: latest, amount: latest.amount, skipped: true, until }
+}
+
 /** Khoản định kỳ kèm lịch đã tính sẵn để hiển thị: lần tới, các kỳ đang hoãn, dự kiến xong */
 export interface AutoPlan {
   rule: Recurring
   next: string | null
   skipped: string[]
+  /** Kỳ đã tự ghi còn hoãn được (hoặc đã hoãn, còn bỏ hoãn được) */
+  recorded: RecordedSkip | null
   estimate: PayoffEstimate | null
   timeline: PlanTimeline
 }
 
-export function autoPlanOf(
-  rule: Recurring,
-  remaining: number | null,
-  records: readonly { recurringId?: string; date: string; amount: number }[],
-  today: string,
-): AutoPlan {
+/** Sổ để tính lịch: giao dịch (khoản thu / chi / nợ) và lần góp (tiết kiệm) */
+export interface PlanLedger {
+  transactions?: readonly Transaction[]
+  contributions?: readonly GoalContribution[]
+}
+
+export function autoPlanOf(rule: Recurring, remaining: number | null, ledger: PlanLedger, today: string): AutoPlan {
+  const transactions = ledger.transactions ?? []
+  // Giao dịch tính theo số đã điều chỉnh: kỳ đã hoàn lại (số 0) hiện là "hoãn" trên dải lịch
+  const records = rule.kind === 'saving' ? (ledger.contributions ?? []) : settledTransactions(transactions)
   return {
     rule,
     next: nextOccurrence(rule, today),
     skipped: skippedDates(rule, records, today),
+    recorded: recordedSkip(rule, transactions, remaining, today),
     estimate: payoffEstimate(rule, remaining, today),
     timeline: planTimeline(rule, remaining, records, today),
   }
@@ -379,7 +421,10 @@ export function planTimeline(
     doneByPeriod.set(period, (doneByPeriod.get(period) ?? 0) + r.amount)
   }
   for (const period of [...doneByPeriod.keys()].sort().slice(-recent)) {
-    items.push({ period, date: scheduledDate(period, rule.dayOfMonth), state: 'done', amount: doneByPeriod.get(period) ?? 0 })
+    const amount = doneByPeriod.get(period) ?? 0
+    // Đã ghi rồi hoàn lại hết (hoãn sau ngày đến hạn) → hiện là hoãn
+    const date = scheduledDate(period, rule.dayOfMonth)
+    items.push(amount > 0 ? { period, date, state: 'done', amount } : { period, date, state: 'skipped', amount: 0 })
   }
 
   for (const date of skippedDates(rule, records, today)) {

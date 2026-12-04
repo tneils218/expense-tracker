@@ -3,13 +3,14 @@ import { Fragment, useTransition } from 'react'
 import { formatDate, formatVND, todayISO } from '../lib/format'
 import { payoffLabel, type AutoPlan, type TimelineItem, type TimelineState } from '../lib/recurring'
 import { colorTransition, focusRing } from '../lib/styles'
+import type { SkipAction } from '../types/recurring'
 
 interface Props {
   plan: AutoPlan
   /** Tên dùng trong nhãn nút cho trình đọc màn hình ("Hoãn kỳ 25/12/2026 của Trả nợ Nam") */
   subject: string
-  /** skip = true: hoãn kỳ tới; false: bỏ hoãn kỳ hoãn gần nhất */
-  onSkip: (skip: boolean) => Promise<void>
+  /** skip / unskip: hoãn kỳ tới / bỏ hoãn; reverse / restore: hoãn kỳ đã tự ghi (ghi dòng hoàn lại) / bỏ hoãn kỳ đó */
+  onSkip: (action: SkipAction) => Promise<void>
   /** card: dải lịch theo tháng + nút có icon (thẻ nợ / mục tiêu); compact: chỉ chữ (danh sách Định kỳ) */
   variant?: 'card' | 'compact'
 }
@@ -57,17 +58,39 @@ function Pill({ item, thisYear, doneWord }: { item: TimelineItem; thisYear: stri
   )
 }
 
+/** Động từ theo loại: trả nợ / chi → trả, thu → thu, tiết kiệm → góp */
+function verbOf(plan: AutoPlan): string {
+  return plan.rule.kind === 'saving' ? 'góp' : plan.rule.kind === 'income' ? 'thu' : 'trả'
+}
+
 /**
  * Lịch của khoản tự trả / thu / góp: dự kiến xong, các kỳ đang hoãn, nút hoãn / bỏ hoãn.
- * Hoãn = app bỏ qua kỳ đó (không ghi), lịch và ngày dự kiến xong dời thêm một tháng.
+ * Hoãn kỳ chưa tới = app bỏ qua kỳ đó (không ghi), lịch và ngày dự kiến xong dời thêm một tháng.
+ * Kỳ đã tự ghi (quên hoãn trước ngày đến hạn) vẫn hoãn được tới trước kỳ sau: giao dịch không xóa được nên
+ * app ghi thêm một dòng hoàn lại; bỏ hoãn thì ghi lại.
  */
 export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Props) {
   const [isPending, startTransition] = useTransition()
-  const { estimate, skipped, next, timeline } = plan
+  const { estimate, skipped, next, timeline, recorded } = plan
   const lastSkipped = skipped.at(-1)
   const skipLabel = skipped.length > 0 ? 'Hoãn thêm kỳ' : 'Hoãn kỳ'
-  const skip = () => startTransition(() => onSkip(true))
-  const unskip = () => startTransition(() => onSkip(false))
+  const run = (action: SkipAction) => () => startTransition(() => onSkip(action))
+  const skip = run('skip')
+  const unskip = run('unskip')
+  const verb = verbOf(plan)
+  // Kỳ đã tự ghi: hoãn (ghi dòng hoàn lại) hoặc bỏ hoãn (ghi lại)
+  const recordedDate = recorded ? formatDate(recorded.tx.date) : ''
+  const recordedAmount = recorded ? formatVND(recorded.amount) : ''
+  const reverseName = `Hoãn kỳ đã ghi ${recordedDate} của ${subject}, hoàn lại ${recordedAmount}`
+  const restoreName = `Bỏ hoãn kỳ đã ghi ${recordedDate} của ${subject}, ghi lại ${recordedAmount}`
+  const reverseHint = recorded
+    ? `Kỳ ${recordedDate} đã tự ghi ${recordedAmount}. Thực tế chưa ${verb} thì hoãn trước ${formatDate(recorded.until)}: app ghi thêm một dòng hoàn lại, lần ghi cũ vẫn giữ trong sổ.`
+    : ''
+  const restoredNote = recorded?.skipped && (
+    <>
+      Kỳ {recordedDate} đã hoãn sau khi tự ghi: đã ghi dòng hoàn lại {recordedAmount}. Bỏ hoãn được tới trước {formatDate(recorded.until)}.
+    </>
+  )
   const skipName = next ? `${skipLabel} ${formatDate(next)} của ${subject}` : ''
   const unskipName = `Bỏ hoãn kỳ ${lastSkipped ? formatDate(lastSkipped) : ''} của ${subject}`
   const estimateText = estimate && (
@@ -81,6 +104,21 @@ export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Pro
     return (
       <>
         {estimateText && <p>{estimateText}</p>}
+        {recorded && !recorded.skipped && (
+          <p>
+            <button type="button" disabled={isPending} aria-label={reverseName} title={reverseHint} onClick={run('reverse')} className={linkButton}>
+              Hoãn kỳ {recordedDate} (đã ghi)
+            </button>
+          </p>
+        )}
+        {recorded?.skipped && (
+          <p>
+            {restoredNote}{' '}
+            <button type="button" disabled={isPending} aria-label={restoreName} onClick={run('restore')} className={linkButton}>
+              Bỏ hoãn
+            </button>
+          </p>
+        )}
         {skipped.length > 0 && (
           <p>
             Đã hoãn kỳ {skipped.map(formatDate).join(', ')}{' '}
@@ -102,7 +140,6 @@ export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Pro
 
   const thisYear = todayISO().slice(0, 4)
   const doneWord = plan.rule.kind === 'saving' ? 'Đã góp' : plan.rule.kind === 'income' ? 'Đã thu' : 'Đã trả'
-  const verb = plan.rule.kind === 'saving' ? 'góp' : plan.rule.kind === 'income' ? 'thu' : 'trả'
 
   return (
     <section aria-label={`Lịch tự ${verb} ${subject}`} className="space-y-3 rounded-lg border border-gray-200 p-3">
@@ -131,8 +168,35 @@ export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Pro
         </p>
       )}
 
-      {(next || skipped.length > 0) && (
+      {restoredNote && <p className="text-sm text-gray-600">{restoredNote}</p>}
+
+      {(next || skipped.length > 0 || recorded) && (
         <div className="flex flex-wrap gap-2">
+          {recorded && !recorded.skipped && (
+            <button
+              type="button"
+              disabled={isPending}
+              aria-label={reverseName}
+              title={reverseHint}
+              onClick={run('reverse')}
+              className={`${pillButton} border-gray-300 text-gray-700 hover:border-accent hover:text-accent`}
+            >
+              <SkipForward size={14} aria-hidden="true" />
+              Hoãn kỳ {recordedDate} (đã ghi)
+            </button>
+          )}
+          {recorded?.skipped && (
+            <button
+              type="button"
+              disabled={isPending}
+              aria-label={restoreName}
+              onClick={run('restore')}
+              className={`${pillButton} border-transparent text-accent hover:bg-accent/10`}
+            >
+              <Undo2 size={14} aria-hidden="true" />
+              Bỏ hoãn {recordedDate}
+            </button>
+          )}
           {next && (
             <button
               type="button"

@@ -5,7 +5,7 @@ import { contributionsOf, goalProgress, sortGoals, summarizeGoals } from '../lib
 import { focusRing } from '../lib/styles'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
 import { autoPlanOf } from '../lib/recurring'
-import type { Recurring } from '../types/recurring'
+import type { Recurring, SkipAction } from '../types/recurring'
 import { GoalCard } from '../components/GoalCard'
 import { GoalForm } from '../components/GoalForm'
 
@@ -19,7 +19,7 @@ interface Props {
   onDeleteGoal: (id: string) => Promise<void>
   onContribute: (input: GoalContributionInput) => Promise<string | null>
   /** Hoãn kỳ tới / bỏ hoãn của khoản tự góp */
-  onSkip: (rule: Recurring, skip: boolean) => Promise<void>
+  onSkip: (rule: Recurring, action: SkipAction) => Promise<void>
 }
 
 export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onSkip }: Props) {
@@ -88,7 +88,7 @@ export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEdit
                 history={contributionsOf(goal.id, contributions)}
                 autoPlans={recurring
                   .filter((r) => r.active && r.kind === 'saving' && r.goalId === goal.id)
-                  .map((r) => autoPlanOf(r, progress.remaining, contributions, today))}
+                  .map((r) => autoPlanOf(r, progress.remaining, { contributions }, today))}
                 onSkip={onSkip}
                 onContribute={onContribute}
                 onEdit={(input) => onEditGoal(goal.id, input)}

@@ -1,3 +1,4 @@
+import { adjustmentLabel } from '../lib/adjust'
 import { CalendarClock, CircleAlert, CircleCheck, Clock, Pencil, Trash2 } from 'lucide-react'
 import { startTransition, useActionState, useState } from 'react'
 import { parsePaymentForm, type DebtProgress } from '../lib/debt'
@@ -8,7 +9,7 @@ import { formText } from '../lib/transactionForm'
 import type { Debt, DebtInput } from '../types/debt'
 import type { DebtLinkedInput, Transaction } from '../types/transaction'
 import type { AutoPlan } from '../lib/recurring'
-import type { Recurring } from '../types/recurring'
+import type { Recurring, SkipAction } from '../types/recurring'
 import { AmountInput } from './AmountInput'
 import { DatePicker } from './DatePicker'
 import { DebtForm } from './DebtForm'
@@ -30,8 +31,8 @@ interface Props {
   history?: readonly Transaction[]
   /** Khoản định kỳ đang tự trả / thu cho khoản này */
   autoPlans?: readonly AutoPlan[]
-  /** Hoãn kỳ tới (skip = true) / bỏ hoãn (false) của một khoản định kỳ */
-  onSkip?: (rule: Recurring, skip: boolean) => Promise<void>
+  /** Hoãn / bỏ hoãn kỳ của một khoản định kỳ (kể cả kỳ đã tự ghi) */
+  onSkip?: (rule: Recurring, action: SkipAction) => Promise<void>
 }
 
 /** Huy hiệu trạng thái: luôn có icon + chữ, không chỉ dựa vào màu. */
@@ -168,9 +169,11 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
       </div>
 
       {/* Lịch tự trả / góp: dải tháng, dự kiến xong, hoãn kỳ */}
-      {!progress.isPaidOff &&
-        autoPlans.map((plan) => (
-          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(skip) => onSkip(plan.rule, skip)} />
+      {/* Đã trả đủ thì ẩn, trừ khi lần tự trả cuối còn hoãn được (quên hoãn trước ngày đến hạn) */}
+      {autoPlans
+        .filter((plan) => !progress.isPaidOff || plan.recorded !== null)
+        .map((plan) => (
+          <PlanSchedule key={plan.rule.id} variant="card" plan={plan} subject={plan.rule.name} onSkip={(action) => onSkip(plan.rule, action)} />
         ))}
 
       {!progress.isPaidOff && (
@@ -222,7 +225,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
         entries={history.map((tx) => ({
           id: tx.id,
           date: tx.date,
-          label: tx.adjustsId ? 'Điều chỉnh' : `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
+          label: tx.adjustsId ? adjustmentLabel(tx, history.find((o) => o.id === tx.adjustsId)) : `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
           // Thu nợ là tiền vào (+), trả nợ là tiền ra (−)
           amount: lent ? tx.amount : -tx.amount,
           // Lần tự trả có ghi chú là tên khoản định kỳ → trùng thông tin, bỏ

@@ -7,7 +7,7 @@ import { autoPlanOf, isRecurringDebt } from '../lib/recurring'
 import { DEBT_COPY } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
 import { DEBT_DIRECTIONS, type Debt, type DebtDirection, type DebtInput } from '../types/debt'
-import type { Recurring } from '../types/recurring'
+import type { Recurring, SkipAction } from '../types/recurring'
 import type { DebtLinkedInput, Transaction } from '../types/transaction'
 import { DebtCard } from '../components/DebtCard'
 import { DebtForm } from '../components/DebtForm'
@@ -22,7 +22,7 @@ interface Props {
   onEditDebt: (id: string, input: DebtInput) => Promise<string | null>
   onPay: (input: DebtLinkedInput) => Promise<string | null>
   /** Hoãn kỳ tới / bỏ hoãn của khoản tự trả / thu */
-  onSkip: (rule: Recurring, skip: boolean) => Promise<void>
+  onSkip: (rule: Recurring, action: SkipAction) => Promise<void>
 }
 
 // Tab nằm trên URL (?loai=cho-vay) → tải lại trang / gửi link vẫn mở đúng tab
@@ -153,8 +153,10 @@ export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteD
                 progress={progress}
                 history={transactions.filter((tx) => isDebtLinked(tx) && tx.debtId === debt.id)}
                 autoPlans={recurring
-                  .filter((r) => r.active && isRecurringDebt(r) && r.debtId === debt.id)
-                  .map((r) => autoPlanOf(r, progress.remaining, transactions, today))}
+                  .filter((r) => isRecurringDebt(r) && r.debtId === debt.id)
+                  .map((r) => autoPlanOf(r, progress.remaining, { transactions }, today))
+                  // Khoản đã tự dừng (trả đủ) vẫn hiện nếu lần trả cuối còn hoãn được
+                  .filter((plan) => plan.rule.active || plan.recorded !== null)}
                 onSkip={onSkip}
                 onPay={onPay}
                 onEdit={(input) => onEditDebt(debt.id, input)}

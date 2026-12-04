@@ -1,4 +1,6 @@
 import type { Recurring } from '../types/recurring'
+import type { Transaction } from '../types/transaction'
+import { adjustmentFor, settledTransactions } from './adjust'
 import {
   dueOccurrences,
   nextOccurrence,
@@ -13,6 +15,7 @@ import {
   upcomingThisMonth,
   payoffEstimate,
   planTimeline,
+  recordedSkip,
   skippedDates,
   skippedLastPeriod,
   unskippedLastPeriod,
@@ -338,5 +341,36 @@ describe('planTimeline', () => {
   it('khoản thường: không có kỳ xong; tạm dừng: chỉ còn lịch sử', () => {
     expect(states(planTimeline(debtRule, null, [], today, { upcoming: 3 }))).toEqual(['2026-12:next', '2027-01:planned', '2027-02:planned'])
     expect(states(planTimeline({ ...debtRule, active: false }, 5, records, today))).toEqual(['2026-10:done', '2026-11:done'])
+  })
+})
+
+describe('hoãn kỳ đã tự ghi', () => {
+  const debtRule = rule({ id: 'r1', name: 'Trả nợ Nam', category: 'debt', debtId: 'd1', amount: 4_000_000, dayOfMonth: 25, startMonth: '2026-11', lastPeriod: '2026-12' } as Partial<Recurring>)
+  const nov: Transaction = { id: 't11', kind: 'expense', category: 'debt', debtId: 'd1', amount: 4_000_000, date: '2026-11-25', recurringId: 'r1' }
+  const dec: Transaction = { id: 't12', kind: 'expense', category: 'debt', debtId: 'd1', amount: 4_000_000, date: '2026-12-25', recurringId: 'r1' }
+  const salary: Transaction = { id: 's12', kind: 'income', source: 'salary', amount: 15_000_000, date: '2026-12-25', recurringId: 'r2' }
+  const reversal = { ...adjustmentFor(dec, -4_000_000), id: 'a12' } as Transaction
+
+  it('kỳ gần nhất đã ghi còn hoãn được tới trước ngày đến hạn kỳ sau', () => {
+    const txs = [nov, dec, salary]
+    expect(recordedSkip(debtRule, txs, 8_000_000, '2026-12-26')).toEqual({ tx: dec, amount: 4_000_000, skipped: false, until: '2027-01-25' })
+    expect(recordedSkip(debtRule, txs, 8_000_000, '2027-01-24')?.tx).toBe(dec)
+    // Tới ngày đến hạn kỳ sau thì chốt
+    expect(recordedSkip(debtRule, txs, 8_000_000, '2027-01-25')).toBeNull()
+    // Chưa ghi lần nào / tiết kiệm → không có
+    expect(recordedSkip(debtRule, [salary], 8_000_000, '2026-12-26')).toBeNull()
+    expect(recordedSkip(rule({ kind: 'saving', goalId: 'g1' } as Partial<Recurring>), txs, 1, '2026-12-26')).toBeNull()
+  })
+
+  it('đã hoàn lại → chỉ còn bỏ hoãn; bỏ hoãn không ghi vượt số nợ còn lại', () => {
+    const txs = [nov, dec, reversal, salary]
+    expect(recordedSkip(debtRule, txs, 12_000_000, '2026-12-26')).toEqual({ tx: dec, amount: 4_000_000, skipped: true, until: '2027-01-25' })
+    expect(recordedSkip(debtRule, txs, 3_000_000, '2026-12-26')).toBeNull()
+    expect(recordedSkip({ ...debtRule, category: 'housing' } as Recurring, txs, null, '2026-12-26')?.skipped).toBe(true)
+  })
+
+  it('dải lịch: kỳ đã hoàn lại hiện là hoãn, lương cùng ngày không ảnh hưởng', () => {
+    const t = planTimeline(debtRule, 12_000_000, settledTransactions([nov, dec, reversal, salary]), '2026-12-26')
+    expect(t.items.map((i) => `${i.period}:${i.state}`)).toEqual(['2026-11:done', '2026-12:skipped', '2027-01:next', '2027-02:planned', '2027-03:final'])
   })
 })

@@ -74,3 +74,10 @@ export interface PlannedOccurrence extends Occurrence {
  * App tạo nó trước, rồi trỏ khoản định kỳ tới nó.
  */
 export type NewTarget = { kind: 'goal'; input: SavingsGoalInput } | { kind: 'debt'; input: DebtInput }
+
+/**
+ * Thao tác hoãn trên lịch của khoản định kỳ:
+ * - skip / unskip: hoãn kỳ chưa tới (app bỏ qua kỳ đó) / bỏ hoãn kỳ hoãn gần nhất
+ * - reverse / restore: hoãn kỳ đã tự ghi (ghi dòng hoàn lại) / bỏ hoãn kỳ đó (ghi lại)
+ */
+export type SkipAction = 'skip' | 'unskip' | 'reverse' | 'restore'

@@ -388,6 +388,79 @@ describe('<App />', () => {
     expect(within(card).queryByText(/Đã hoãn/)).not.toBeInTheDocument()
   })
 
+  it('quên hoãn, kỳ đã tự trả: hoãn ghi dòng hoàn lại (không xóa lần trả), bỏ hoãn ghi lại', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+    const nbsp = { normalizer: (t: string) => t.replace(/\s+/g, ' ') }
+    const today = todayISO().split('-').reverse().join('/')
+
+    // Trả nợ định kỳ bắt đầu hôm nay → app tự ghi lần trả của kỳ này ngay
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Trả nợ' }))
+    await user.type(screen.getByLabelText('Nợ ai'), 'Nam')
+    await user.type(screen.getByLabelText('Số tiền nợ (VND)'), '12000000')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '4000000')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), today)
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
+    await screen.findByRole('button', { name: 'Xóa Trả nợ Nam' })
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    const card = await screen.findByRole('article', { name: 'Nam' })
+    expect(card).toHaveTextContent(/Còn 8\.000\.000/)
+    // Kỳ hôm nay đã ghi → nút hoãn kỳ tới là tháng sau, còn nút hoãn kỳ đã ghi cho kỳ này
+    await user.click(within(card).getByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Trả nợ Nam, hoàn lại 4\\.000\\.000\\s₫$`) }))
+    expect(await within(card).findByText(new RegExp(`Kỳ ${today} đã hoãn sau khi tự ghi`))).toBeInTheDocument()
+    expect(card).toHaveTextContent(/Còn 12\.000\.000/)
+    expect(within(card).getByText(`Tháng ${today.slice(3)}: hoãn`)).toBeInTheDocument()
+    await user.click(within(card).getByText('Lịch sử trả nợ (2)'))
+    expect(within(card).getByText('Hoãn kỳ')).toBeInTheDocument()
+
+    // Sổ Chi tiêu: lần trả cũ vẫn còn, thêm dòng hoàn lại; tổng chi về 0
+    await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
+    const day = await screen.findByRole('region', { name: 'Hôm nay' })
+    expect(within(day).getByText('Hoãn kỳ Trả nợ Nam')).toBeInTheDocument()
+    expect(within(day).getByText('+4.000.000 ₫', nbsp)).toBeInTheDocument()
+    expect(within(day).getByText('Trả nợ Nam')).toBeInTheDocument()
+    expect(within(day).getByText(/Đã hoãn kỳ này, đã hoàn lại/)).toBeInTheDocument()
+    expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−0 ₫')
+
+    // Bỏ hoãn: ghi lại lần trả, số nợ còn lại như cũ
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    const again = await screen.findByRole('article', { name: 'Nam' })
+    await user.click(within(again).getByRole('button', { name: new RegExp(`^Bỏ hoãn kỳ đã ghi ${today} của Trả nợ Nam, ghi lại 4\\.000\\.000\\s₫$`) }))
+    await within(again).findByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Trả nợ Nam, hoàn lại 4\\.000\\.000\\s₫$`) })
+    expect(again).toHaveTextContent(/Còn 8\.000\.000/)
+  })
+
+  it('hoãn lần tự trả cuối (đã trả đủ, định kỳ đã tự dừng): khoản nợ mở lại, định kỳ chạy lại', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+    const today = todayISO().split('-').reverse().join('/')
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Trả nợ' }))
+    await user.type(screen.getByLabelText('Nợ ai'), 'Nam')
+    await user.type(screen.getByLabelText('Số tiền nợ (VND)'), '4000000')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '4000000')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), today)
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
+    expect(await screen.findByText('Đã trả xong, ngừng tự trả')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    const card = await screen.findByRole('article', { name: 'Nam' })
+    expect(within(card).getByText('Đã trả xong')).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: /^Hoãn kỳ đã ghi .* của Trả nợ Nam/ }))
+    await within(card).findByRole('button', { name: /^Bỏ hoãn kỳ đã ghi .* của Trả nợ Nam/ })
+    expect(card).toHaveTextContent(/Còn 4\.000\.000/)
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    expect(await screen.findByRole('button', { name: 'Tạm dừng Trả nợ Nam' })).toBeInTheDocument()
+  })
+
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
     fakeFailures.nextFetch = true
     const user = userEvent.setup()
