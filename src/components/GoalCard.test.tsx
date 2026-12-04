@@ -75,7 +75,7 @@ describe('<GoalCard />', () => {
       'Số dư 4.000.000 ₫',
       'Số dư 2.000.000 ₫',
     ])
-    expect(screen.getByText(/bấm Điều chỉnh ở dòng đó trong Chi tiêu/)).toBeInTheDocument()
+    expect(screen.getByText(/bấm Sửa ở dòng đó trong Chi tiêu/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Sửa mục tiêu Quỹ dự phòng' }))
     const dialog = screen.getByRole('dialog', { name: 'Sửa mục tiêu Quỹ dự phòng' })

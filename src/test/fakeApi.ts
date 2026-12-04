@@ -1,14 +1,13 @@
 // Bản giả của src/lib/api.ts cho test (vi.mock) — mỗi người dùng một "bảng" trong bộ nhớ,
 // giống RLS: chỉ thấy dữ liệu của người đang đăng nhập.
-import type { AppliedRecurring, UserData } from '../lib/api'
+import type { AppliedRecurring, EntryPatch, UserData } from '../lib/api'
 import { isDebtLinked } from '../lib/debt'
-import { withoutOrphanAdjustments } from '../lib/adjust'
 import { isRecurringDebt, planOccurrences } from '../lib/recurring'
 import { getAuthState } from '../lib/authStore'
 import type { Budget } from '../types/budget'
 import type { Debt, DebtInput } from '../types/debt'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
-import type { Recurring, RecurringInput } from '../types/recurring'
+import type { PlannedOccurrence, Recurring, RecurringInput } from '../types/recurring'
 import type { RegularExpenseCategory, Transaction, TransactionInput } from '../types/transaction'
 
 const db = new Map<string, UserData>()
@@ -48,25 +47,43 @@ export async function fetchUserData(): Promise<UserData> {
 
 export async function insertTransaction(input: TransactionInput): Promise<Transaction> {
   await network()
-  // Giống trigger check_adjustment: giao dịch nhập tay chỉ điều chỉnh một lần
-  const original = input.adjustsId === undefined ? undefined : mine().transactions.find((tx) => tx.id === input.adjustsId)
-  if (original && original.recurringId === undefined && mine().transactions.some((tx) => tx.adjustsId === original.id)) {
-    throw new Error('Lưu giao dịch thất bại: giao dịch này đã điều chỉnh, không điều chỉnh lại được.')
-  }
   const tx = { ...input, id: crypto.randomUUID() }
   mine().transactions.unshift(tx)
+  return tx
+}
+
+export async function updateTransaction(id: string, patch: EntryPatch): Promise<Transaction> {
+  await network()
+  const data = mine()
+  const old = data.transactions.find((t) => t.id === id)
+  if (!old) throw new Error('Sửa giao dịch thất bại: không tìm thấy giao dịch.')
+  const { note: _oldNote, ...rest } = old
+  const tx: Transaction = { ...rest, amount: patch.amount, date: patch.date, ...(patch.note ? { note: patch.note } : {}) }
+  data.transactions = data.transactions.map((t) => (t.id === id ? tx : t))
   return tx
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
   await network()
   const data = mine()
-  // Giống policy RLS: chỉ xóa giao dịch gốc nhập tay; dòng điều chỉnh xóa theo
-  const tx = data.transactions.find((t) => t.id === id)
-  if (!tx || tx.recurringId !== undefined || tx.adjustsId !== undefined) {
-    throw new Error('Không xóa được: giao dịch do khoản định kỳ tự ghi thì hoãn ở trang Định kỳ.')
-  }
-  data.transactions = withoutOrphanAdjustments(data.transactions.filter((t) => t.id !== id))
+  if (!data.transactions.some((t) => t.id === id)) throw new Error('Không xóa được giao dịch: không tìm thấy hoặc không có quyền.')
+  data.transactions = data.transactions.filter((t) => t.id !== id)
+}
+
+export async function insertOccurrence(rule: Recurring, occ: PlannedOccurrence): Promise<Transaction> {
+  await network()
+  if (rule.kind === 'saving') throw new Error('Khoản tiết kiệm định kỳ không ghi lại theo cách này')
+  const base = { amount: occ.amount, date: occ.date, note: rule.name, recurringId: rule.id, id: crypto.randomUUID() }
+  const tx: Transaction =
+    rule.kind === 'income'
+      ? rule.source === 'debt'
+        ? { ...base, kind: 'income', source: 'debt', debtId: rule.debtId }
+        : { ...base, kind: 'income', source: rule.source }
+      : rule.category === 'debt'
+        ? { ...base, kind: 'expense', category: 'debt', debtId: rule.debtId }
+        : { ...base, kind: 'expense', category: rule.category }
+  mine().transactions.unshift(tx)
+  return tx
 }
 
 export async function insertDebt(input: DebtInput): Promise<Debt> {
@@ -89,8 +106,7 @@ export async function deleteDebt(id: string): Promise<void> {
   const data = mine()
   data.debts = data.debts.filter((d) => d.id !== id)
   // on delete cascade
-  // Giống DB: dòng điều chỉnh xóa theo giao dịch gốc (adjusts_id on delete cascade)
-  data.transactions = withoutOrphanAdjustments(data.transactions.filter((t) => !(isDebtLinked(t) && t.debtId === id)))
+  data.transactions = data.transactions.filter((t) => !(isDebtLinked(t) && t.debtId === id))
   data.recurring = data.recurring.filter((r) => !(isRecurringDebt(r) && r.debtId === id))
 }
 
@@ -126,8 +142,8 @@ export async function deleteRecurring(id: string): Promise<void> {
   const data = mine()
   data.recurring = data.recurring.filter((r) => r.id !== id)
   // on delete cascade
-  data.transactions = withoutOrphanAdjustments(data.transactions.filter((t) => t.recurringId !== id))
-  data.contributions = withoutOrphanAdjustments(data.contributions.filter((c) => c.recurringId !== id))
+  data.transactions = data.transactions.filter((t) => t.recurringId !== id)
+  data.contributions = data.contributions.filter((c) => c.recurringId !== id)
 }
 
 export async function applyRecurring(rule: Recurring, today: string, remaining: number | null): Promise<AppliedRecurring> {
@@ -207,24 +223,27 @@ export async function deleteGoal(id: string): Promise<void> {
 
 export async function insertContribution(input: GoalContributionInput): Promise<GoalContribution> {
   await network()
-  // Giống trigger check_contribution_adjustment: mỗi lần góp chỉ điều chỉnh một lần
-  if (input.adjustsId !== undefined && mine().contributions.some((c) => c.adjustsId === input.adjustsId)) {
-    throw new Error('Lưu lần góp thất bại: lần góp này đã điều chỉnh, không điều chỉnh lại được.')
-  }
   const contribution = { ...input, id: crypto.randomUUID() }
   mine().contributions.unshift(contribution)
+  return contribution
+}
+
+export async function updateContribution(id: string, patch: EntryPatch): Promise<GoalContribution> {
+  await network()
+  const data = mine()
+  const old = data.contributions.find((c) => c.id === id)
+  if (!old) throw new Error('Sửa lần góp thất bại: không tìm thấy lần góp.')
+  const { note: _oldNote, ...rest } = old
+  const contribution: GoalContribution = { ...rest, amount: patch.amount, date: patch.date, ...(patch.note ? { note: patch.note } : {}) }
+  data.contributions = data.contributions.map((c) => (c.id === id ? contribution : c))
   return contribution
 }
 
 export async function deleteContribution(id: string): Promise<void> {
   await network()
   const data = mine()
-  // Giống policy RLS: chỉ xóa lần góp gốc nhập tay; dòng điều chỉnh xóa theo
-  const c = data.contributions.find((x) => x.id === id)
-  if (!c || c.recurringId !== undefined || c.adjustsId !== undefined) {
-    throw new Error('Không xóa được: lần tự góp của khoản định kỳ thì hoãn ở trang Định kỳ.')
-  }
-  data.contributions = withoutOrphanAdjustments(data.contributions.filter((x) => x.id !== id))
+  if (!data.contributions.some((c) => c.id === id)) throw new Error('Không xóa được lần góp: không tìm thấy hoặc không có quyền.')
+  data.contributions = data.contributions.filter((c) => c.id !== id)
 }
 
 export function resetFakeApi(): void {

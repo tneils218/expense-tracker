@@ -212,12 +212,12 @@ export function GoalCard({ goal, progress, history, onContribute, onEdit, onDele
         entries={history.map((c) => ({
           id: c.id,
           date: c.date,
-          label: c.adjustsId ? 'Điều chỉnh' : c.amount > 0 ? (c.recurringId ? 'Tự góp' : 'Góp') : 'Rút',
+          label: c.amount > 0 ? (c.recurringId ? 'Tự góp' : 'Góp') : 'Rút',
           amount: c.amount,
           note: c.note,
         }))}
         running={{ label: 'Số dư', value: (cumulative) => cumulative }}
-        footnote="Các lần góp / rút cũng có trong Chi tiêu. Không sửa trực tiếp: nhập sai thì bấm Điều chỉnh ở dòng đó trong Chi tiêu (điều chỉnh một lần, hoặc xóa lần nhập tay)."
+        footnote="Các lần góp / rút cũng có trong Chi tiêu. Nhập sai thì bấm Sửa ở dòng đó trong Chi tiêu để sửa hoặc xóa."
         emptyText="Chưa có lần góp nào. Góp bằng ô phía trên, hoặc thêm khoản tiết kiệm định kỳ để app tự góp mỗi tháng."
       />
 

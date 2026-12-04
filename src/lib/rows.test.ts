@@ -10,7 +10,6 @@ const row = (over: Partial<TransactionRow>): TransactionRow => ({
   debt_id: null,
   recurring_id: null,
   period: null,
-  adjusts_id: null,
   amount: 150000,
   date: '2026-12-01',
   note: null,
@@ -49,7 +48,6 @@ describe('rows ↔ domain', () => {
       note: null,
       recurring_id: null,
       period: null,
-      adjusts_id: null,
     })
   })
 
@@ -94,7 +92,6 @@ describe('rows ↔ domain', () => {
       note: 'Lương',
       recurring_id: 'r1',
       period: '2026-12',
-      adjusts_id: null,
     })
   })
 

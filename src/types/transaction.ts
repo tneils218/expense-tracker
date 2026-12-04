@@ -17,17 +17,12 @@ export const REGULAR_INCOME_SOURCES = INCOME_SOURCES.filter((s): s is RegularInc
 
 interface BaseTransaction {
   id: string
-  /** VND. Giao dịch gốc luôn > 0; dòng điều chỉnh là phần chênh lệch, khác 0, có thể âm */
+  /** VND, luôn > 0 */
   amount: number
   date: string // ISO yyyy-mm-dd
   note?: string
   /** Có khi giao dịch được tạo tự động từ một khoản định kỳ */
   recurringId?: string
-  /**
-   * Có = dòng điều chỉnh của giao dịch gốc này (giao dịch không sửa / xóa được, nhập sai thì ghi điều chỉnh).
-   * Cùng loại / danh mục / khoản nợ với giao dịch gốc nên mọi phép cộng tổng tự đúng.
-   */
-  adjustsId?: string
 }
 
 export interface RegularExpense extends BaseTransaction {

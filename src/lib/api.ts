@@ -4,7 +4,7 @@ import type { PostgrestError } from '@supabase/supabase-js'
 import type { Budget } from '../types/budget'
 import type { Debt, DebtInput } from '../types/debt'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
-import type { Recurring, RecurringInput } from '../types/recurring'
+import type { PlannedOccurrence, Recurring, RecurringInput } from '../types/recurring'
 import type { RegularExpenseCategory, Transaction, TransactionInput } from '../types/transaction'
 import { planOccurrences } from './recurring'
 import {
@@ -88,15 +88,42 @@ export async function insertTransaction(input: TransactionInput): Promise<Transa
   return tx
 }
 
-/**
- * Xóa giao dịch nhập tay (nhập nhầm cả giao dịch); các dòng điều chỉnh của nó xóa theo (on delete cascade).
- * Lần tự ghi của khoản định kỳ và dòng điều chỉnh không xóa được (policy RLS).
- */
+/** Số tiền, ngày, ghi chú — phần sửa được của một giao dịch / lần góp (loại, danh mục, nguồn giữ nguyên) */
+export interface EntryPatch {
+  amount: number
+  date: string
+  note?: string
+}
+
+export async function updateTransaction(id: string, patch: EntryPatch): Promise<Transaction> {
+  const { data, error } = await supabase
+    .from('transactions')
+    .update({ amount: patch.amount, date: patch.date, note: patch.note ?? null })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) fail('Sửa giao dịch', error)
+  const tx = rowToTransaction(data)
+  if (!tx) throw new Error('Dữ liệu trả về không hợp lệ')
+  return tx
+}
+
+/** Xóa giao dịch, kể cả lần tự ghi của khoản định kỳ (= hoãn kỳ đó: lastPeriod đã qua nên app không ghi lại). */
 export async function deleteTransaction(id: string): Promise<void> {
   // RLS chặn xóa không báo lỗi mà chỉ xóa 0 dòng → lấy lại dòng đã xóa để biết có xóa thật không.
   const { data, error } = await supabase.from('transactions').delete().eq('id', id).select('id')
   if (error) fail('Xóa giao dịch', error)
-  if (data.length === 0) throw new Error('Không xóa được: giao dịch do khoản định kỳ tự ghi thì hoãn ở trang Định kỳ.')
+  if (data.length === 0) throw new Error('Không xóa được giao dịch: không tìm thấy hoặc không có quyền.')
+}
+
+/** Ghi lại lần tự ghi của một kỳ đã hoãn (bỏ hoãn) — cùng recurring_id + period như lần app tự ghi */
+export async function insertOccurrence(rule: Recurring, occ: PlannedOccurrence): Promise<Transaction> {
+  if (rule.kind === 'saving') throw new Error('Khoản tiết kiệm định kỳ không ghi lại theo cách này')
+  const { data, error } = await supabase.from('transactions').insert(occurrenceToInsert(rule, occ)).select().single()
+  if (error) fail('Ghi lại kỳ đã hoãn', error)
+  const tx = rowToTransaction(data)
+  if (!tx) throw new Error('Dữ liệu trả về không hợp lệ')
+  return tx
 }
 
 export async function insertDebt(input: DebtInput): Promise<Debt> {
@@ -238,11 +265,25 @@ export async function deleteGoal(id: string): Promise<void> {
   if (error) fail('Xóa mục tiêu', error)
 }
 
-/** Xóa lần góp / rút nhập tay; dòng điều chỉnh của nó xóa theo. Lần tự góp và dòng điều chỉnh không xóa được (RLS). */
+/** Sửa lần góp / rút: `patch.amount` có dấu (góp > 0, rút < 0) */
+export async function updateContribution(id: string, patch: EntryPatch): Promise<GoalContribution> {
+  const { data, error } = await supabase
+    .from('goal_contributions')
+    .update({ amount: patch.amount, date: patch.date, note: patch.note ?? null })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) fail('Sửa lần góp', error)
+  const contribution = rowToContribution(data)
+  if (!contribution) throw new Error('Dữ liệu trả về không hợp lệ')
+  return contribution
+}
+
+/** Xóa lần góp / rút, kể cả lần tự góp của khoản định kỳ (lastPeriod đã qua nên app không góp lại). */
 export async function deleteContribution(id: string): Promise<void> {
   const { data, error } = await supabase.from('goal_contributions').delete().eq('id', id).select('id')
   if (error) fail('Xóa lần góp', error)
-  if (data.length === 0) throw new Error('Không xóa được: lần tự góp của khoản định kỳ thì hoãn ở trang Định kỳ.')
+  if (data.length === 0) throw new Error('Không xóa được lần góp: không tìm thấy hoặc không có quyền.')
 }
 
 export async function insertContribution(input: GoalContributionInput): Promise<GoalContribution> {

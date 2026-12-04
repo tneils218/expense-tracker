@@ -16,10 +16,7 @@ interface Props {
 /** Một dòng giao dịch: icon danh mục trong vòng tròn nhuộm theo thu/chi, nhãn, số tiền có dấu. */
 export function TransactionRow({ tx, label, detail, action }: Props) {
   const isExpense = tx.kind === 'expense'
-  // Ảnh hưởng tới số dư: thu cộng, chi trừ. Dòng điều chỉnh có thể âm (giảm khoản chi → số dư tăng).
-  const signed = isExpense ? -tx.amount : tx.amount
-  // Dòng điều chỉnh: chữ màu trung tính để không lẫn với giao dịch thật
-  const amountColor = tx.adjustsId !== undefined ? 'text-gray-600' : isExpense ? 'text-expense' : 'text-income'
+  const amountColor = isExpense ? 'text-expense' : 'text-income'
   return (
     <div className="flex items-center gap-3 py-2.5">
       <span
@@ -44,8 +41,8 @@ export function TransactionRow({ tx, label, detail, action }: Props) {
         {detail && <p className="truncate text-sm text-gray-500">{detail}</p>}
       </div>
       <span className={`shrink-0 font-medium tabular-nums ${amountColor}`}>
-        {signed < 0 ? '−' : '+'}
-        {formatVND(Math.abs(tx.amount))}
+        {isExpense ? '−' : '+'}
+        {formatVND(tx.amount)}
       </span>
       {action}
     </div>

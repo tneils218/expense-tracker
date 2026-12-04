@@ -15,16 +15,19 @@ import {
   insertDebt,
   insertGoal,
   insertRecurring,
+  insertOccurrence,
   insertTransaction,
   editRecurring,
   saveBudget,
   updateDebt,
   updateGoal,
+  updateContribution,
   updateRecurring,
+  updateTransaction,
+  type EntryPatch,
 } from './lib/api'
 import { debtProgress, isDebtLinked } from './lib/debt'
 import { todayISO } from './lib/format'
-import { adjustmentFor, withoutOrphanAdjustments } from './lib/adjust'
 import { DEBT_COPY } from './lib/labels'
 import { isRecurringDebt, recordedSkip, resumedLastPeriod, ruleRemaining, skippedLastPeriod, unskippedLastPeriod } from './lib/recurring'
 import { colorTransition, focusRing } from './lib/styles'
@@ -132,11 +135,31 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
-  /** Xóa giao dịch nhập tay; DB xóa theo các dòng điều chỉnh của nó → làm y như vậy ở state */
+  /** Sửa trực tiếp số tiền / ngày / ghi chú của giao dịch */
+  const handleUpdateTransaction = async (id: string, patch: EntryPatch) => {
+    try {
+      const tx = await updateTransaction(id, patch)
+      startTransition(() => setTransactions((prev) => prev.map((t) => (t.id === id ? tx : t))))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  /**
+   * Xóa giao dịch. Lần tự ghi của khoản định kỳ: xóa = hoãn kỳ đó (app không ghi lại); nếu là lần trả cuối của khoản
+   * nợ (đã đủ nên khoản định kỳ đã tự dừng) thì cho khoản định kỳ chạy lại để tháng sau tự trả.
+   */
   const handleDeleteTransaction = async (id: string) => {
     try {
+      const tx = transactions.find((t) => t.id === id)
+      const rule = tx?.recurringId === undefined ? undefined : recurring.find((r) => r.id === tx.recurringId)
       await deleteTransaction(id)
-      startTransition(() => setTransactions((prev) => withoutOrphanAdjustments(prev.filter((tx) => tx.id !== id))))
+      const reopened = rule ? await reopenIfSettled(rule) : undefined
+      startTransition(() => {
+        setTransactions((prev) => prev.filter((t) => t.id !== id))
+        if (reopened) replaceRule(reopened)
+      })
       return null
     } catch (e) {
       return errorMessage(e)
@@ -208,11 +231,22 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
-  /** Xóa lần góp / rút nhập tay; DB xóa theo dòng điều chỉnh của nó → làm y như vậy ở state */
+  /** Sửa trực tiếp lần góp / rút (`patch.amount` có dấu) */
+  const handleUpdateContribution = async (id: string, patch: EntryPatch) => {
+    try {
+      const contribution = await updateContribution(id, patch)
+      startTransition(() => setContributions((prev) => prev.map((c) => (c.id === id ? contribution : c))))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
+  /** Xóa lần góp / rút (kể cả lần tự góp: app không góp lại kỳ đó) */
   const handleDeleteContribution = async (id: string) => {
     try {
       await deleteContribution(id)
-      startTransition(() => setContributions((prev) => withoutOrphanAdjustments(prev.filter((c) => c.id !== id))))
+      startTransition(() => setContributions((prev) => prev.filter((c) => c.id !== id)))
       return null
     } catch (e) {
       return errorMessage(e)
@@ -328,10 +362,15 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
+  /** Khoản nợ đã đủ (khoản định kỳ đã tự dừng) mà vừa xóa / hoãn lần trả → chạy lại; trả về rule mới nếu có đổi */
+  const reopenIfSettled = async (rule: Recurring): Promise<Recurring | undefined> => {
+    if (rule.active || !isRecurringDebt(rule) || remainingOf(rule) !== 0) return undefined
+    return updateRecurring(rule.id, { active: true, lastPeriod: rule.lastPeriod })
+  }
+
   /**
    * skip / unskip: hoãn kỳ tới (app bỏ qua kỳ đó, lịch dời một tháng) / bỏ hoãn kỳ hoãn gần nhất.
-   * reverse / restore: kỳ đã tự ghi (quên hoãn trước ngày đến hạn) — giao dịch không xóa được nên ghi thêm
-   * dòng hoàn lại / dòng ghi lại trỏ về lần tự ghi đó.
+   * reverse / restore: kỳ đã tự ghi (quên hoãn trước ngày đến hạn) — hoãn = xóa lần tự ghi đó; bỏ hoãn = ghi lại.
    */
   const handleSkipRecurring = async (rule: Recurring, action: SkipAction) => {
     try {
@@ -340,21 +379,22 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         const recorded = recordedSkip(rule, transactions, remaining, todayISO())
         // Hết hạn hoãn / đã đổi trạng thái ở thao tác khác → bỏ qua
         if (recorded === null || recorded.skipped !== (action === 'restore')) return
-        const reverse = action === 'reverse'
-        const tx = await insertTransaction(
-          adjustmentFor(
-            recorded.tx,
-            reverse ? -recorded.amount : recorded.amount,
-            reverse ? 'Hoàn lại lần tự ghi, kỳ này hoãn' : 'Bỏ hoãn, ghi lại lần tự ghi',
-          ),
-        )
-        // Khoản nợ: hoãn lần trả cuối (đã đủ nên khoản định kỳ đã tự dừng) → chạy lại để tháng sau tự trả;
-        // bỏ hoãn mà đủ lại → dừng như cũ. Khoản thường không đổi trạng thái.
-        const active =
-          remaining === null ? rule.active : reverse ? rule.active || remaining === 0 : rule.active && remaining - recorded.amount > 0
-        const updated = active === rule.active ? rule : await updateRecurring(rule.id, { active, lastPeriod: rule.lastPeriod })
+        if (action === 'reverse' && recorded.tx) {
+          const id = recorded.tx.id
+          await deleteTransaction(id)
+          const reopened = await reopenIfSettled(rule)
+          startTransition(() => {
+            setTransactions((prev) => prev.filter((t) => t.id !== id))
+            if (reopened) replaceRule(reopened)
+          })
+          return
+        }
+        const tx = await insertOccurrence(rule, { period: recorded.period, date: recorded.date, amount: recorded.amount })
+        // Khoản nợ: ghi lại mà đủ → dừng như lúc app tự ghi lần cuối
+        const settled = rule.active && remaining !== null && remaining - recorded.amount <= 0
+        const updated = settled ? await updateRecurring(rule.id, { active: false, lastPeriod: rule.lastPeriod }) : rule
         startTransition(() => {
-          setTransactions((prev) => [tx, ...prev])
+          setTransactions((prev) => [tx, ...prev].sort((a, b) => b.date.localeCompare(a.date)))
           replaceRule(updated)
         })
         return
@@ -395,9 +435,8 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       startTransition(() => {
         setRecurring((prev) => prev.filter((r) => r.id !== id))
         // DB xóa luôn các giao dịch / lần góp đã tạo từ khoản này (on delete cascade).
-        // Dòng điều chỉnh xóa theo giao dịch gốc (adjusts_id on delete cascade)
-        setTransactions((prev) => withoutOrphanAdjustments(prev.filter((tx) => tx.recurringId !== id)))
-        setContributions((prev) => withoutOrphanAdjustments(prev.filter((c) => c.recurringId !== id)))
+        setTransactions((prev) => prev.filter((tx) => tx.recurringId !== id))
+        setContributions((prev) => prev.filter((c) => c.recurringId !== id))
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -415,9 +454,9 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             recurring={recurring}
             debtNames={debtNames}
             onAdd={handleAdd}
+            onUpdate={handleUpdateTransaction}
             onDelete={handleDeleteTransaction}
-            onSkip={handleSkipRecurring}
-            onAdjustContribution={handleContribute}
+            onUpdateContribution={handleUpdateContribution}
             onDeleteContribution={handleDeleteContribution}
             debtRemaining={new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))}
             contributions={contributions}

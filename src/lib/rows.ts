@@ -28,7 +28,6 @@ export function rowToTransaction(row: TransactionRow): Transaction | null {
     date: row.date,
     ...optional('note', row.note),
     ...optional('recurringId', row.recurring_id),
-    ...optional('adjustsId', row.adjusts_id),
     ...(row.kind === 'income' ? { source: row.source } : { category: row.category }),
     ...(row.category === 'debt' || row.source === 'debt' ? { debtId: row.debt_id } : {}),
   }
@@ -43,7 +42,6 @@ export function transactionToInsert(input: TransactionInput): TransactionInsert 
     note: input.note ?? null,
     recurring_id: input.recurringId ?? null,
     period: null,
-    adjusts_id: input.adjustsId ?? null,
   }
   if (input.kind === 'income') return { ...base, source: input.source, category: null, debt_id: input.source === 'debt' ? input.debtId : null }
   return { ...base, source: null, category: input.category, debt_id: input.category === 'debt' ? input.debtId : null }
@@ -122,7 +120,6 @@ export function occurrenceToInsert(rule: Exclude<Recurring, RecurringSaving>, oc
     note: rule.name,
     recurring_id: rule.id,
     period: occ.period,
-    adjusts_id: null,
   }
   if (rule.kind === 'income') {
     return { ...base, source: rule.source, category: null, debt_id: rule.source === 'debt' ? rule.debtId : null }
@@ -160,7 +157,6 @@ export function rowToContribution(row: GoalContributionRow): GoalContribution | 
     date: row.date,
     ...optional('note', row.note),
     ...optional('recurringId', row.recurring_id),
-    ...optional('adjustsId', row.adjusts_id),
   }
   return isGoalContribution(candidate) ? candidate : null
 }
@@ -174,11 +170,10 @@ export function contributionToInsert(input: GoalContributionInput): GoalContribu
     note: input.note ?? null,
     recurring_id: null,
     period: null,
-    adjusts_id: input.adjustsId ?? null,
   }
 }
 
 /** Một lần đến hạn của khoản định kỳ tiết kiệm → lần góp (kèm recurring_id + period chống góp trùng) */
 export function occurrenceToContribution(rule: RecurringSaving, occ: PlannedOccurrence): GoalContributionInsert {
-  return { goal_id: rule.goalId, amount: occ.amount, date: occ.date, note: rule.name, recurring_id: rule.id, period: occ.period, adjusts_id: null }
+  return { goal_id: rule.goalId, amount: occ.amount, date: occ.date, note: rule.name, recurring_id: rule.id, period: occ.period }
 }

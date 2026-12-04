@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import { addMonths } from './lib/dashboard'
@@ -188,7 +188,7 @@ describe('<App />', () => {
     expect(await screen.findByText(/chưa tạo được giao dịch: Tạo giao dịch định kỳ thất bại/)).toBeInTheDocument()
   })
 
-  it('lần trả nợ không sửa / xóa được, điều chỉnh thì số nợ còn lại đúng theo; xóa khoản nợ thì xóa luôn các lần trả', async () => {
+  it('lần trả nợ sửa / xóa trực tiếp trong Chi tiêu, số nợ còn lại đúng theo; xóa khoản nợ thì xóa luôn các lần trả', async () => {
     const user = userEvent.setup()
     render(<App />)
     await register(user, 'An', 'an@vd.vn')
@@ -200,22 +200,20 @@ describe('<App />', () => {
     await user.click(await screen.findByRole('button', { name: 'Trả hết' }))
     await screen.findByText('Đã trả xong')
 
+    // Thực tế mới trả 100k: sửa thẳng lần trả, không sinh dòng mới
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    await user.click(await screen.findByRole('button', { name: /^Điều chỉnh Trả nợ Nam −300\.000/ }))
-    expect(screen.queryByRole('button', { name: /^(Sửa|Xóa) Trả nợ Nam/ })).not.toBeInTheDocument()
-    // Thực tế mới trả 100k
-    const dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    await user.clear(within(dialog).getByLabelText('Số tiền đúng (VND)'))
-    await user.type(within(dialog).getByLabelText('Số tiền đúng (VND)'), '100000')
-    await user.click(within(dialog).getByRole('button', { name: 'Ghi điều chỉnh' }))
-    expect(await screen.findByText('Đã điều chỉnh còn 100.000 ₫', { normalizer: (t) => t.replace(/\s/g, ' ') })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^Sửa Trả nợ Nam −300\.000/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
+    await user.clear(within(dialog).getByLabelText('Số tiền (VND)'))
+    await user.type(within(dialog).getByLabelText('Số tiền (VND)'), '100000')
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
+    expect(await screen.findByRole('button', { name: /^Sửa Trả nợ Nam −100\.000/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Sửa / })).toHaveLength(1)
 
     await user.click(screen.getByRole('link', { name: 'Nợ' }))
     expect(await screen.findByText('Còn')).toBeInTheDocument()
-    await user.click(screen.getByText('Lịch sử trả nợ (2)'))
-    expect(screen.getByText('Điều chỉnh')).toBeInTheDocument()
+    expect(screen.getByText('Lịch sử trả nợ (1)')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('link', { name: 'Nợ' }))
     await user.click(screen.getByRole('button', { name: 'Xóa khoản nợ Nam' }))
     await screen.findByText(/Chưa có khoản nợ nào/)
 
@@ -397,11 +395,10 @@ describe('<App />', () => {
     expect(within(card).queryByText(/Đã hoãn/)).not.toBeInTheDocument()
   })
 
-  it('quên hoãn, kỳ đã tự trả: hoãn ghi dòng hoàn lại (không xóa lần trả), bỏ hoãn ghi lại', async () => {
+  it('quên hoãn, kỳ đã tự trả: hoãn = xóa lần trả đó, bỏ hoãn = ghi lại', async () => {
     const user = userEvent.setup()
     render(<App />)
     await register(user, 'An', 'an@vd.vn')
-    const nbsp = { normalizer: (t: string) => t.replace(/\s+/g, ' ') }
     const today = todayISO().split('-').reverse().join('/')
 
     // Trả nợ định kỳ bắt đầu hôm nay → app tự ghi lần trả của kỳ này ngay
@@ -419,39 +416,26 @@ describe('<App />', () => {
     const card = await screen.findByRole('article', { name: 'Nam' })
     expect(card).toHaveTextContent(/Còn 8\.000\.000/)
     // Kỳ hôm nay đã ghi → nút hoãn kỳ tới là tháng sau, còn nút hoãn kỳ đã ghi cho kỳ này
-    await user.click(within(card).getByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Trả nợ Nam, hoàn lại 4\\.000\\.000\\s₫$`) }))
+    await user.click(within(card).getByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Trả nợ Nam, xóa lần ghi 4\\.000\\.000\\s₫$`) }))
     expect(await within(card).findByText(new RegExp(`Kỳ ${today} đã hoãn sau khi tự ghi`))).toBeInTheDocument()
     expect(card).toHaveTextContent(/Còn 12\.000\.000/)
     expect(within(card).getByText(`Tháng ${today.slice(3)}: hoãn`)).toBeInTheDocument()
-    await user.click(within(card).getByText('Lịch sử trả nợ (2)'))
-    expect(within(card).getByText('Hoãn kỳ')).toBeInTheDocument()
 
-    // Sổ Chi tiêu: lần trả cũ vẫn còn, thêm dòng hoàn lại; tổng chi về 0
+    // Sổ Chi tiêu: lần trả đã xóa, không sinh dòng mới
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    const day = await screen.findByRole('region', { name: 'Hôm nay' })
-    expect(within(day).getByText('Hoãn kỳ Trả nợ Nam')).toBeInTheDocument()
-    expect(within(day).getByText('+4.000.000 ₫', nbsp)).toBeInTheDocument()
-    expect(within(day).getByText('Trả nợ Nam')).toBeInTheDocument()
-    expect(within(day).getByText(/Đã hoãn kỳ này, đã hoàn lại/)).toBeInTheDocument()
-    expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−0 ₫')
-    // Bỏ hoãn ngay trong sổ: dòng tự ghi đã hoãn chỉ còn nút Bỏ hoãn kỳ này (không xóa, không điều chỉnh số tiền lại)
-    await user.click(within(day).getByRole('button', { name: /^Điều chỉnh Trả nợ Nam −4\.000\.000/ }))
-    const dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    expect(within(dialog).queryByLabelText('Số tiền đúng (VND)')).not.toBeInTheDocument()
-    expect(within(dialog).queryByRole('button', { name: 'Xóa giao dịch' })).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Bỏ hoãn kỳ này' }))
-    expect(await screen.findByText('Bỏ hoãn kỳ Trả nợ Nam')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−4.000.000 ₫')
+    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
 
-    // Số nợ còn lại như cũ, kỳ này hoãn lại được
+    // Bỏ hoãn: ghi lại lần trả, số nợ còn lại như cũ
     await user.click(screen.getByRole('link', { name: 'Nợ' }))
     const again = await screen.findByRole('article', { name: 'Nam' })
+    await user.click(within(again).getByRole('button', { name: new RegExp(`^Bỏ hoãn kỳ đã ghi ${today} của Trả nợ Nam, ghi lại 4\\.000\\.000\\s₫$`) }))
+    await within(again).findByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Trả nợ Nam`) })
     expect(again).toHaveTextContent(/Còn 8\.000\.000/)
-    expect(within(again).getByRole('button', { name: new RegExp(`^Hoãn kỳ đã ghi ${today} của Trả nợ Nam, hoàn lại 4\\.000\\.000\\s₫$`) })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
+    expect(await screen.findAllByRole('button', { name: /^Sửa Trả nợ Nam −4\.000\.000/ })).toHaveLength(1)
   })
 
-  it('điều chỉnh ngay trong sổ: lần tự ghi (một lần, không xóa) và lần góp tiết kiệm (một lần, hoặc xóa)', async () => {
+  it('sửa / xóa ngay trong sổ: lần tự ghi (xóa = hoãn kỳ đó) và lần góp tiết kiệm', async () => {
     const user = userEvent.setup()
     render(<App />)
     await register(user, 'An', 'an@vd.vn')
@@ -466,19 +450,27 @@ describe('<App />', () => {
     await user.click(screen.getByRole('button', { name: /^Thêm khoản thu định kỳ/ }))
     await screen.findByRole('button', { name: /^Xóa / })
 
-    // Thực nhận 14,5tr: điều chỉnh ngay trong sổ
+    // Thực nhận 14,5tr: sửa thẳng lần tự ghi (ngày giữ đúng kỳ)
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    await user.click(await screen.findByRole('button', { name: /^Điều chỉnh Lương \+15\.000\.000/ }))
-    let dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    expect(within(dialog).queryByRole('button', { name: 'Xóa giao dịch' })).not.toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Hoãn kỳ này' })).toBeInTheDocument()
-    await user.clear(within(dialog).getByLabelText('Số tiền đúng (VND)'))
-    await user.type(within(dialog).getByLabelText('Số tiền đúng (VND)'), '14500000')
-    await user.click(within(dialog).getByRole('button', { name: 'Ghi điều chỉnh' }))
-    expect(await screen.findByText(/Đã điều chỉnh còn 14\.500\.000/)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^Sửa Lương \+15\.000\.000/ }))
+    let dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
+    expect(within(dialog).queryByLabelText('Ngày')).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/Xóa = hoãn kỳ này/)).toBeInTheDocument()
+    await user.clear(within(dialog).getByLabelText('Số tiền (VND)'))
+    await user.type(within(dialog).getByLabelText('Số tiền (VND)'), '14500000')
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
+    expect(await screen.findByRole('button', { name: /^Sửa Lương \+14\.500\.000/ })).toBeInTheDocument()
     expect(screen.getByText('Tổng thu').nextElementSibling).toHaveTextContent('+14.500.000 ₫')
 
-    // Góp tay 2tr vào mục tiêu, rồi điều chỉnh còn 1,5tr ngay trong sổ
+    // Xóa lần tự ghi (bấm hai lần) = hoãn kỳ này: app không ghi lại
+    await user.click(screen.getByRole('button', { name: /^Sửa Lương/ }))
+    dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
+    await user.click(within(dialog).getByRole('button', { name: 'Xóa (hoãn kỳ này)' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/Bấm xóa lần nữa/)
+    await user.click(within(dialog).getByRole('button', { name: /^Xác nhận: xóa \(hoãn kỳ này\)/ }))
+    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
+
+    // Góp tay 2tr vào mục tiêu, rồi sửa còn 1,5tr ngay trong sổ, rồi xóa
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     await user.type(screen.getByLabelText('Tên mục tiêu'), 'Laptop')
     await user.type(screen.getByLabelText('Số tiền cần có (VND)'), '30000000')
@@ -489,22 +481,18 @@ describe('<App />', () => {
     await within(card).findByText('Lịch sử góp và rút (1)')
 
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    await user.click(await screen.findByRole('button', { name: /^Điều chỉnh Góp vào Laptop −2\.000\.000/ }))
-    dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    await user.clear(within(dialog).getByLabelText('Số tiền đúng (VND)'))
-    await user.type(within(dialog).getByLabelText('Số tiền đúng (VND)'), '1500000')
-    await user.click(within(dialog).getByRole('button', { name: 'Ghi điều chỉnh' }))
-    expect(await screen.findByText('Điều chỉnh góp vào Laptop')).toBeInTheDocument()
-    expect(screen.getByText(/Đã điều chỉnh còn 1\.500\.000/)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^Sửa Góp vào Laptop −2\.000\.000/ }))
+    dialog = screen.getByRole('dialog', { name: 'Sửa lần góp / rút' })
+    await user.clear(within(dialog).getByLabelText('Số tiền (VND)'))
+    await user.type(within(dialog).getByLabelText('Số tiền (VND)'), '1500000')
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
+    expect(await screen.findByRole('button', { name: /^Sửa Góp vào Laptop −1\.500\.000/ })).toBeInTheDocument()
 
-    // Đã điều chỉnh → chỉ còn xóa; xóa thì mất cả dòng điều chỉnh
-    await user.click(screen.getByRole('button', { name: /^Điều chỉnh Góp vào Laptop −2\.000\.000/ }))
-    dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    expect(within(dialog).queryByLabelText('Số tiền đúng (VND)')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Sửa Góp vào Laptop/ }))
+    dialog = screen.getByRole('dialog', { name: 'Sửa lần góp / rút' })
     await user.click(within(dialog).getByRole('button', { name: 'Xóa giao dịch' }))
-    await waitFor(() => expect(screen.queryByText(/Góp vào Laptop/)).not.toBeInTheDocument())
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.queryByText('Điều chỉnh góp vào Laptop')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: /^Xác nhận: xóa giao dịch/ }))
+    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
   it('hoãn lần tự trả cuối (đã trả đủ, định kỳ đã tự dừng): khoản nợ mở lại, định kỳ chạy lại', async () => {
@@ -596,56 +584,37 @@ describe('<App />', () => {
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
-  it('giao dịch nhập tay: điều chỉnh một lần ghi thêm dòng chênh lệch, tổng chi đúng theo; sau đó chỉ còn xóa', async () => {
+  it('giao dịch nhập tay: sửa số tiền / ngày / ghi chú trực tiếp, xóa cần bấm hai lần', async () => {
     const user = userEvent.setup()
     render(<App />)
     await register(user, 'An', 'an@vd.vn')
     await addExpense(user, '500000')
-    const nbsp = { normalizer: (t: string) => t.replace(/\s/g, ' ') }
 
-    expect(screen.queryByRole('button', { name: /^(Sửa|Xóa) Ăn uống/ })).not.toBeInTheDocument()
-    await user.click(await screen.findByRole('button', { name: /^Điều chỉnh Ăn uống −500\.000/ }))
-    const dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    const amount = within(dialog).getByLabelText('Số tiền đúng (VND)')
-    expect(amount).toHaveValue(500000)
-    // Không đổi gì → báo lỗi
-    await user.click(within(dialog).getByRole('button', { name: 'Ghi điều chỉnh' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('không cần điều chỉnh')
-    await user.clear(within(dialog).getByLabelText('Số tiền đúng (VND)'))
-    await user.type(within(dialog).getByLabelText('Số tiền đúng (VND)'), '50000')
-    await user.type(within(dialog).getByLabelText('Lý do'), 'Nhập thừa số 0')
-    await user.click(within(dialog).getByRole('button', { name: 'Ghi điều chỉnh' }))
+    await user.click(await screen.findByRole('button', { name: /^Sửa Ăn uống −500\.000/ }))
+    let dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
+    expect(within(dialog).getByLabelText('Số tiền (VND)')).toHaveValue(500000)
+    // Số 0 → báo lỗi, gợi ý bấm Xóa
+    await user.clear(within(dialog).getByLabelText('Số tiền (VND)'))
+    await user.type(within(dialog).getByLabelText('Số tiền (VND)'), '0')
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('bấm Xóa')
+    await user.clear(within(dialog).getByLabelText('Số tiền (VND)'))
+    await user.type(within(dialog).getByLabelText('Số tiền (VND)'), '50000')
+    await user.type(within(dialog).getByLabelText('Ghi chú'), 'Ăn trưa')
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
 
-    // Giao dịch gốc giữ nguyên, thêm dòng điều chỉnh +450.000; tổng chi còn 50.000
-    expect(await screen.findByText('Điều chỉnh Ăn uống')).toBeInTheDocument()
+    // Sửa thẳng trên dòng đó: không sinh dòng mới, tổng chi đúng theo
+    expect(await screen.findByRole('button', { name: /^Sửa Ăn uống −50\.000/ })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('Đã điều chỉnh còn 50.000 ₫', nbsp)).toBeInTheDocument()
-    expect(screen.getByText('Nhập thừa số 0')).toBeInTheDocument()
-    expect(screen.getByText('+450.000 ₫', nbsp)).toBeInTheDocument()
+    expect(screen.getByText('Ăn trưa')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Sửa / })).toHaveLength(1)
     expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−50.000 ₫')
 
-    // Đã điều chỉnh một lần: không điều chỉnh lại, chỉ còn xóa hẳn (xóa luôn dòng điều chỉnh)
-    await user.click(screen.getByRole('button', { name: /^Điều chỉnh Ăn uống −500\.000/ }))
-    const again = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    expect(within(again).queryByLabelText('Số tiền đúng (VND)')).not.toBeInTheDocument()
-    expect(within(again).getByText(/đã điều chỉnh một lần, không điều chỉnh lại được/)).toBeInTheDocument()
-    await user.click(within(again).getByRole('button', { name: 'Xóa giao dịch' }))
+    await user.click(screen.getByRole('button', { name: /^Sửa Ăn uống/ }))
+    dialog = screen.getByRole('dialog', { name: 'Sửa giao dịch' })
+    await user.click(within(dialog).getByRole('button', { name: 'Xóa giao dịch' }))
+    await user.click(within(dialog).getByRole('button', { name: /^Xác nhận: xóa giao dịch/ }))
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
-  })
-
-  it('điều chỉnh về 0 (bằng đúng số đã nhập) thì xóa hẳn giao dịch, không để lại dòng điều chỉnh', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await register(user, 'An', 'an@vd.vn')
-    await addExpense(user, '100000')
-
-    await user.click(await screen.findByRole('button', { name: /^Điều chỉnh Ăn uống −100\.000/ }))
-    const dialog = screen.getByRole('dialog', { name: 'Điều chỉnh giao dịch' })
-    await user.clear(within(dialog).getByLabelText('Số tiền đúng (VND)'))
-    await user.type(within(dialog).getByLabelText('Số tiền đúng (VND)'), '0')
-    await user.click(within(dialog).getByRole('button', { name: 'Ghi điều chỉnh' }))
-    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
-    expect(screen.queryByText(/Điều chỉnh Ăn uống/)).not.toBeInTheDocument()
   })
 
   it('ngân sách: đặt hạn mức, chi vượt thì cảnh báo ở trang Ngân sách và Tổng quan', async () => {

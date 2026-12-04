@@ -1,4 +1,3 @@
-import { adjustmentLabel } from '../lib/adjust'
 import { CalendarClock, CircleAlert, CircleCheck, Clock, Pencil, Trash2 } from 'lucide-react'
 import { startTransition, useActionState, useState } from 'react'
 import { parsePaymentForm, type DebtProgress } from '../lib/debt'
@@ -225,7 +224,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
         entries={history.map((tx) => ({
           id: tx.id,
           date: tx.date,
-          label: tx.adjustsId ? adjustmentLabel(tx, history.find((o) => o.id === tx.adjustsId)) : `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
+          label: `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
           // Thu nợ là tiền vào (+), trả nợ là tiền ra (−)
           amount: lent ? tx.amount : -tx.amount,
           // Lần tự trả có ghi chú là tên khoản định kỳ → trùng thông tin, bỏ
@@ -238,7 +237,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
         }
         // Còn lại sau mỗi lần: số gốc trừ tổng đã trả / thu (amount của trả nợ là số âm)
         running={{ label: lent ? 'Còn' : 'Còn nợ', value: (cumulative) => debt.amount - Math.abs(cumulative) }}
-        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không sửa được: lần ${lent ? 'thu' : 'trả'} tay ghi sai thì Điều chỉnh (một lần) hoặc xóa ở Chi tiêu, lần tự ${lent ? 'thu' : 'trả'} thì điều chỉnh / hoãn ở đó hoặc ở lịch phía trên.`}
+        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Ghi sai thì bấm Sửa ở dòng đó trong Chi tiêu để sửa hoặc xóa; xóa lần tự ${lent ? 'thu' : 'trả'} = hoãn kỳ đó.`}
       />
 
       {editing && (

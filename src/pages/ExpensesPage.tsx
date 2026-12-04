@@ -9,27 +9,28 @@ import { monthLabel } from '../lib/dashboard'
 import { toMonthKey, todayISO } from '../lib/format'
 import { upcomingThisMonth } from '../lib/recurring'
 import { summarize } from '../lib/summary'
-import type { GoalContribution, GoalContributionInput } from '../types/goal'
-import type { Recurring, SkipAction } from '../types/recurring'
+import type { EntryPatch } from '../lib/api'
+import type { GoalContribution } from '../types/goal'
+import type { Recurring } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
 
 interface Props {
   transactions: readonly Transaction[]
   recurring: readonly Recurring[]
   debtNames: ReadonlyMap<string, string>
-  /** id khoản nợ → số còn lại, để điều chỉnh lần trả / thu không vượt số nợ */
+  /** id khoản nợ → số còn lại, để sửa lần trả / thu không vượt số nợ */
   debtRemaining: ReadonlyMap<string, number>
   onAdd: (input: TransactionInput) => Promise<string | null>
-  /** Xóa giao dịch nhập tay; trả về thông báo lỗi hoặc null */
+  /** Sửa số tiền / ngày / ghi chú của giao dịch; trả về thông báo lỗi hoặc null */
+  onUpdate: (id: string, patch: EntryPatch) => Promise<string | null>
+  /** Xóa giao dịch (lần tự ghi = hoãn kỳ đó); trả về thông báo lỗi hoặc null */
   onDelete: (id: string) => Promise<string | null>
   /** Lần góp / rút tiết kiệm: hiện trong danh sách, trừ vào số dư (không tính là chi) */
   contributions: readonly GoalContribution[]
   goalNames: ReadonlyMap<string, string>
-  /** Hoãn / bỏ hoãn kỳ tự ghi ngay trong sổ */
-  onSkip: (rule: Recurring, action: SkipAction) => Promise<void>
-  /** Ghi dòng điều chỉnh lần góp / rút; trả về thông báo lỗi hoặc null */
-  onAdjustContribution: (input: GoalContributionInput) => Promise<string | null>
-  /** Xóa lần góp / rút nhập tay; trả về thông báo lỗi hoặc null */
+  /** Sửa lần góp / rút (`patch.amount` có dấu); trả về thông báo lỗi hoặc null */
+  onUpdateContribution: (id: string, patch: EntryPatch) => Promise<string | null>
+  /** Xóa lần góp / rút; trả về thông báo lỗi hoặc null */
   onDeleteContribution: (id: string) => Promise<string | null>
 }
 
@@ -42,8 +43,8 @@ export function ExpensesPage({
   debtRemaining,
   contributions,
   goalNames,
-  onSkip,
-  onAdjustContribution,
+  onUpdate,
+  onUpdateContribution,
   onDeleteContribution,
 }: Props) {
   // Bộ lọc chỉ thuộc trang này → hook đặt ở đây, không cần đưa lên App.
@@ -83,13 +84,10 @@ export function ExpensesPage({
           transactions={filtered}
           contributions={filteredContributions}
           goalNames={goalNames}
-          allTransactions={transactions}
           allContributions={contributions}
-          recurring={recurring}
-          onAdjust={onAdd}
+          onUpdate={onUpdate}
           onDelete={onDelete}
-          onSkip={onSkip}
-          onAdjustContribution={onAdjustContribution}
+          onUpdateContribution={onUpdateContribution}
           onDeleteContribution={onDeleteContribution}
           debtRemaining={debtRemaining}
           emptyMessage={emptyMessage}

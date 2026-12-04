@@ -19,8 +19,6 @@ export interface GoalContribution {
   note?: string
   /** Có = lần góp tự động từ khoản định kỳ tiết kiệm (không xóa lẻ được) */
   recurringId?: string
-  /** Có = dòng điều chỉnh của lần góp / rút này (số là phần chênh lệch) */
-  adjustsId?: string
 }
 
 export type GoalContributionInput = Omit<GoalContribution, 'id'>

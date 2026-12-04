@@ -14,8 +14,6 @@ export type TransactionRow = {
   recurring_id: string | null
   /** 'yyyy-mm' của khoản định kỳ đã sinh ra giao dịch này */
   period: string | null
-  /** Dòng điều chỉnh: id giao dịch gốc; amount là phần chênh lệch (có thể âm) */
-  adjusts_id: string | null
   amount: number
   date: string
   note: string | null
@@ -79,7 +77,6 @@ export type GoalContributionRow = {
   note: string | null
   recurring_id: string | null
   period: string | null
-  adjusts_id: string | null
   created_at: string
 }
 

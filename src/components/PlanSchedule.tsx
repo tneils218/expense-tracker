@@ -78,17 +78,17 @@ export function PlanSchedule({ plan, subject, onSkip, variant = 'compact' }: Pro
   const skip = run('skip')
   const unskip = run('unskip')
   const verb = verbOf(plan)
-  // Kỳ đã tự ghi: hoãn (ghi dòng hoàn lại) hoặc bỏ hoãn (ghi lại)
-  const recordedDate = recorded ? formatDate(recorded.tx.date) : ''
+  // Kỳ đã tự ghi: hoãn (xóa lần tự ghi) hoặc bỏ hoãn (ghi lại)
+  const recordedDate = recorded ? formatDate(recorded.date) : ''
   const recordedAmount = recorded ? formatVND(recorded.amount) : ''
-  const reverseName = `Hoãn kỳ đã ghi ${recordedDate} của ${subject}, hoàn lại ${recordedAmount}`
+  const reverseName = `Hoãn kỳ đã ghi ${recordedDate} của ${subject}, xóa lần ghi ${recordedAmount}`
   const restoreName = `Bỏ hoãn kỳ đã ghi ${recordedDate} của ${subject}, ghi lại ${recordedAmount}`
   const reverseHint = recorded
-    ? `Kỳ ${recordedDate} đã tự ghi ${recordedAmount}. Thực tế chưa ${verb} thì hoãn trước ${formatDate(recorded.until)}: app ghi thêm một dòng hoàn lại, lần ghi cũ vẫn giữ trong sổ.`
+    ? `Kỳ ${recordedDate} đã tự ghi ${recordedAmount}. Thực tế chưa ${verb} thì hoãn trước ${formatDate(recorded.until)}: app xóa lần ghi đó và không ghi lại kỳ này.`
     : ''
   const restoredNote = recorded?.skipped && (
     <>
-      Kỳ {recordedDate} đã hoãn sau khi tự ghi: đã ghi dòng hoàn lại {recordedAmount}. Bỏ hoãn được tới trước {formatDate(recorded.until)}.
+      Kỳ {recordedDate} đã hoãn sau khi tự ghi: đã xóa lần ghi {recordedAmount}. Bỏ hoãn được tới trước {formatDate(recorded.until)}.
     </>
   )
   const skipName = next ? `${skipLabel} ${formatDate(next)} của ${subject}` : ''

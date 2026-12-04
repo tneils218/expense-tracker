@@ -183,8 +183,8 @@ create policy "budgets: chủ sở hữu" on public.budgets
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
--- Giao dịch / lần góp còn nguồn (khoản định kỳ, khoản nợ) không xóa lẻ được.
--- Xóa nguồn thì khóa ngoại xóa theo — hành động của khóa ngoại không đi qua RLS nên không bị chặn.
+-- Giao dịch / lần góp sửa, xóa trực tiếp được (kể cả lần tự ghi của khoản định kỳ: xóa = hoãn kỳ đó).
+-- Xóa nguồn (khoản nợ, khoản định kỳ, mục tiêu) thì khóa ngoại xóa theo các dòng của nó.
 create policy "transactions: đọc của mình" on public.transactions
   for select to authenticated
   using (user_id = (select auth.uid()));
@@ -198,9 +198,9 @@ create policy "transactions: sửa của mình" on public.transactions
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
-create policy "transactions: xóa khi không còn nguồn" on public.transactions
+create policy "transactions: xóa của mình" on public.transactions
   for delete to authenticated
-  using (user_id = (select auth.uid()) and recurring_id is null and debt_id is null);
+  using (user_id = (select auth.uid()));
 
 create policy "goal_contributions: đọc của mình" on public.goal_contributions
   for select to authenticated
@@ -215,9 +215,9 @@ create policy "goal_contributions: sửa của mình" on public.goal_contributio
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
-create policy "goal_contributions: xóa khi không còn nguồn" on public.goal_contributions
+create policy "goal_contributions: xóa của mình" on public.goal_contributions
   for delete to authenticated
-  using (user_id = (select auth.uid()) and recurring_id is null);
+  using (user_id = (select auth.uid()));
 
 
 -- ═══ Kiểm tra chủ sở hữu khi trỏ tới dòng khác ══════════════════════════════
