@@ -4,12 +4,15 @@ import { formatVND, todayISO } from '../lib/format'
 import { contributionsOf, goalProgress, sortGoals, summarizeGoals } from '../lib/goals'
 import { focusRing } from '../lib/styles'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
+import type { Recurring } from '../types/recurring'
 import { GoalCard } from '../components/GoalCard'
 import { GoalForm } from '../components/GoalForm'
 
 interface Props {
   goals: readonly SavingsGoal[]
   contributions: readonly GoalContribution[]
+  /** Khoản định kỳ — để hiện lịch tự góp trên từng mục tiêu */
+  recurring: readonly Recurring[]
   onAddGoal: (input: SavingsGoalInput) => Promise<string | null>
   onEditGoal: (id: string, input: SavingsGoalInput) => Promise<string | null>
   onDeleteGoal: (id: string) => Promise<void>
@@ -17,7 +20,7 @@ interface Props {
   onDeleteContribution: (id: string) => Promise<void>
 }
 
-export function SavingsPage({ goals, contributions, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onDeleteContribution }: Props) {
+export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onDeleteContribution }: Props) {
   const [optimisticGoals, removeOptimistic] = useOptimistic(goals, (state, id: string) => state.filter((g) => g.id !== id))
 
   const today = todayISO()
@@ -79,6 +82,7 @@ export function SavingsPage({ goals, contributions, onAddGoal, onEditGoal, onDel
                 goal={goal}
                 progress={goalProgress(goal, contributions, today)}
                 history={contributionsOf(goal.id, contributions)}
+                autoPlans={recurring.filter((r) => r.active && r.kind === 'saving' && r.goalId === goal.id)}
                 onContribute={onContribute}
                 onDeleteContribution={onDeleteContribution}
                 onEdit={(input) => onEditGoal(goal.id, input)}

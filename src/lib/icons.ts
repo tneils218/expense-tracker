@@ -5,6 +5,7 @@ import {
   HandCoins,
   HeartPulse,
   House,
+  PiggyBank,
   ShoppingBag,
   TrendingUp,
   Utensils,
@@ -38,5 +39,6 @@ export function transactionIcon(tx: Transaction): LucideIcon {
 }
 
 export function recurringIcon(rule: Recurring): LucideIcon {
+  if (rule.kind === 'saving') return PiggyBank
   return rule.kind === 'income' ? SOURCE_ICONS[rule.source] : CATEGORY_ICONS[rule.category]
 }

@@ -67,6 +67,7 @@ describe('rows ↔ domain', () => {
       active: true,
       note: null,
       debt_id: null,
+      goal_id: null,
       created_at: '',
     })
     expect(rule).toEqual({
@@ -80,7 +81,7 @@ describe('rows ↔ domain', () => {
       lastPeriod: null,
       active: true,
     })
-    if (!rule) throw new Error('rule null')
+    if (!rule || rule.kind === 'saving') throw new Error('rule null')
     expect(occurrenceToInsert(rule, { period: '2026-12', date: '2026-12-31', amount: 20_000_000 })).toEqual({
       kind: 'income',
       source: 'salary',

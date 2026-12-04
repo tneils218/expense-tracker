@@ -38,7 +38,7 @@ import { RecurringPage } from './pages/RecurringPage'
 import { SavingsPage } from './pages/SavingsPage'
 import type { User } from './types/auth'
 import type { DebtInput } from './types/debt'
-import type { GoalContributionInput, SavingsGoalInput } from './types/goal'
+import type { GoalContribution, GoalContributionInput, SavingsGoalInput } from './types/goal'
 import type { Recurring, RecurringInput } from './types/recurring'
 import type { RegularExpenseCategory, Transaction, TransactionInput } from './types/transaction'
 
@@ -184,6 +184,8 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         setGoals((prev) => prev.filter((g) => g.id !== id))
         // DB xóa luôn lịch sử góp (on delete cascade) → làm y như vậy ở state.
         setContributions((prev) => prev.filter((c) => c.goalId !== id))
+        // Khoản định kỳ tiết kiệm của mục tiêu này cũng bị xóa (recurring.goal_id on delete cascade)
+        setRecurring((prev) => prev.filter((r) => !(r.kind === 'saving' && r.goalId === id)))
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -245,11 +247,12 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
   }
 
   /** Thêm giao dịch vừa tạo từ khoản định kỳ, giữ thứ tự mới nhất trước */
-  const addCreated = (created: readonly Transaction[]) => {
+  const addCreated = ({ created, contributions: added }: { created: readonly Transaction[]; contributions: readonly GoalContribution[] }) => {
     if (created.length > 0) setTransactions((prev) => [...created, ...prev].sort((a, b) => b.date.localeCompare(a.date)))
+    if (added.length > 0) setContributions((prev) => [...added, ...prev])
   }
   /** Số còn phải trả / thu nếu là khoản trả nợ định kỳ (để không trả vượt), null nếu là khoản thường */
-  const remainingOf = (rule: Recurring) => ruleRemaining(rule, debts, transactions, todayISO())
+  const remainingOf = (rule: Recurring) => ruleRemaining(rule, { debts, transactions, goals, contributions }, todayISO())
   const replaceRule = (rule: Recurring) => setRecurring((prev) => prev.map((r) => (r.id === rule.id ? rule : r)))
 
   const handleAddRecurring = async (input: RecurringInput) => {
@@ -258,11 +261,11 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       // Ghi ngay các tháng đã đến hạn. Lỗi ở bước này không mất khoản vừa lưu: lần mở app sau sẽ ghi bù.
       const applied = await applyRecurring(rule, todayISO(), remainingOf(rule)).catch((e: unknown) => {
         setError(`Đã lưu khoản định kỳ nhưng chưa tạo được giao dịch: ${errorMessage(e)}`)
-        return { rule, created: [] }
+        return { rule, created: [], contributions: [] }
       })
       startTransition(() => {
         setRecurring((prev) => [...prev, applied.rule])
-        addCreated(applied.created)
+        addCreated(applied)
       })
       return null
     } catch (e) {
@@ -278,10 +281,10 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         active: !rule.active,
         lastPeriod: rule.active ? rule.lastPeriod : resumedLastPeriod(rule, today),
       })
-      const applied = updated.active ? await applyRecurring(updated, today, remainingOf(updated)) : { rule: updated, created: [] }
+      const applied = updated.active ? await applyRecurring(updated, today, remainingOf(updated)) : { rule: updated, created: [], contributions: [] }
       startTransition(() => {
         replaceRule(applied.rule)
-        addCreated(applied.created)
+        addCreated(applied)
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -294,11 +297,11 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       // Dời tháng bắt đầu về trước → có thể phát sinh tháng đến hạn mới; lỗi ở đây để lần mở sau ghi bù
       const applied = await applyRecurring(updated, todayISO(), remainingOf(updated)).catch((e: unknown) => {
         setError(`Đã lưu thay đổi nhưng chưa tạo được giao dịch định kỳ: ${errorMessage(e)}`)
-        return { rule: updated, created: [] }
+        return { rule: updated, created: [], contributions: [] }
       })
       startTransition(() => {
         replaceRule(applied.rule)
-        addCreated(applied.created)
+        addCreated(applied)
       })
       return null
     } catch (e) {
@@ -311,8 +314,9 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       await deleteRecurring(id)
       startTransition(() => {
         setRecurring((prev) => prev.filter((r) => r.id !== id))
-        // DB xóa luôn các giao dịch đã tạo từ khoản này (on delete cascade).
+        // DB xóa luôn các giao dịch / lần góp đã tạo từ khoản này (on delete cascade).
         setTransactions((prev) => prev.filter((tx) => tx.recurringId !== id))
+        setContributions((prev) => prev.filter((c) => c.recurringId !== id))
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -348,7 +352,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         )
       case 'recurring':
         return (
-          <RecurringPage rules={recurring} debts={debts} transactions={transactions} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
+          <RecurringPage rules={recurring} debts={debts} transactions={transactions} goals={goals} contributions={contributions} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
         )
       case 'budgets':
         return <BudgetsPage budgets={budgets} transactions={transactions} onSave={handleSaveBudget} onRemove={handleRemoveBudget} />
@@ -357,6 +361,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
           <SavingsPage
             goals={goals}
             contributions={contributions}
+            recurring={recurring}
             onAddGoal={handleAddGoal}
             onEditGoal={handleEditGoal}
             onDeleteGoal={handleDeleteGoal}

@@ -117,6 +117,7 @@ export function isRecurring(v: unknown): v is Recurring {
   const hasDebt = typeof v.debtId === 'string' && v.debtId !== ''
   if (kind === 'expense') return v.category === 'debt' ? hasDebt : isRegularExpenseCategory(v.category)
   if (kind === 'income') return v.source === 'debt' ? hasDebt : isRegularIncomeSource(v.source)
+  if (kind === 'saving') return typeof v.goalId === 'string' && v.goalId !== ''
   return false
 }
 
@@ -149,8 +150,9 @@ export function isSavingsGoal(v: unknown): v is SavingsGoal {
 
 export function isGoalContribution(v: unknown): v is GoalContribution {
   if (!isRecord(v)) return false
-  const { id, goalId, amount, date, note } = v
+  const { id, goalId, amount, date, note, recurringId } = v
   return (
+    (recurringId === undefined || (typeof recurringId === 'string' && recurringId !== '')) &&
     typeof id === 'string' &&
     typeof goalId === 'string' &&
     goalId !== '' &&

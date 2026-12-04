@@ -4,9 +4,11 @@ import { RecurringForm } from '../components/RecurringForm'
 import { RecurringItem } from '../components/RecurringItem'
 import { formatVND, todayISO } from '../lib/format'
 import { debtOptions } from '../lib/debt'
+import { goalOptions } from '../lib/goals'
 import { isRecurringDebt, nextOccurrence, recurringTotals, ruleRemaining, sortRecurring } from '../lib/recurring'
 import { focusRing } from '../lib/styles'
 import type { Debt } from '../types/debt'
+import type { GoalContribution, SavingsGoal } from '../types/goal'
 import type { Recurring, RecurringInput } from '../types/recurring'
 import type { Transaction } from '../types/transaction'
 
@@ -15,23 +17,34 @@ interface Props {
   /** Để gắn khoản định kỳ với khoản nợ / cho vay và biết khoản nào đã trả đủ */
   debts: readonly Debt[]
   transactions: readonly Transaction[]
+  /** Để gắn khoản tiết kiệm định kỳ với mục tiêu và biết mục tiêu nào đã đạt */
+  goals: readonly SavingsGoal[]
+  contributions: readonly GoalContribution[]
   onAdd: (input: RecurringInput) => Promise<string | null>
   onToggle: (rule: Recurring) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onEdit: (id: string, input: RecurringInput) => Promise<string | null>
 }
 
-export function RecurringPage({ rules, debts, transactions, onAdd, onToggle, onDelete, onEdit }: Props) {
+export function RecurringPage({ rules, debts, transactions, goals, contributions, onAdd, onToggle, onDelete, onEdit }: Props) {
   const [optimisticRules, removeOptimistic] = useOptimistic(rules, (state, id: string) => state.filter((r) => r.id !== id))
   const today = todayISO()
   const totals = recurringTotals(optimisticRules)
   const sorted = sortRecurring(optimisticRules)
   const options = debtOptions(debts, transactions, today)
+  const goalChoices = goalOptions(goals, contributions)
   const debtNames = new Map(debts.map((d) => [d.id, d.creditor]))
+  const goalNames = new Map(goals.map((g) => [g.id, g.name]))
+  const ctx = { debts, transactions, goals, contributions }
+  /** Tên khoản nợ / mục tiêu mà khoản định kỳ trỏ tới */
+  const targetName = (rule: Recurring) =>
+    rule.kind === 'saving' ? goalNames.get(rule.goalId) : isRecurringDebt(rule) ? debtNames.get(rule.debtId) : undefined
 
   const figures = [
     { label: 'Thu cố định', value: `+${formatVND(totals.income)}`, className: 'text-income' },
     { label: 'Chi cố định', value: `−${formatVND(totals.expense)}`, className: 'text-expense' },
+    // Chỉ hiện khi có khoản tiết kiệm định kỳ — đa số người dùng không cần cột này
+    ...(totals.saving > 0 ? [{ label: 'Để dành', value: formatVND(totals.saving), className: 'text-accent' }] : []),
     {
       label: 'Còn lại mỗi tháng',
       value: `${totals.net < 0 ? '−' : ''}${formatVND(Math.abs(totals.net))}`,
@@ -50,7 +63,9 @@ export function RecurringPage({ rules, debts, transactions, onAdd, onToggle, onD
       {optimisticRules.length > 0 && (
         <dl
           aria-label="Tổng định kỳ mỗi tháng"
-          className="grid divide-y divide-gray-100 rounded-xl border border-gray-200 bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+          className={`grid divide-y divide-gray-100 rounded-xl border border-gray-200 bg-surface sm:divide-x sm:divide-y-0 ${
+            figures.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+          }`}
         >
           {figures.map((f) => (
             <div key={f.label} className="flex items-baseline justify-between gap-3 px-5 py-3 sm:block sm:py-4">
@@ -69,7 +84,7 @@ export function RecurringPage({ rules, debts, transactions, onAdd, onToggle, onD
           Thêm khoản định kỳ
         </summary>
         <div className="border-t border-gray-100 px-5 pt-4 pb-5">
-          <RecurringForm onSubmit={onAdd} debts={options} />
+          <RecurringForm onSubmit={onAdd} debts={options} goals={goalChoices} />
         </div>
       </details>
 
@@ -88,9 +103,10 @@ export function RecurringPage({ rules, debts, transactions, onAdd, onToggle, onD
                 <RecurringItem
                   rule={rule}
                   next={nextOccurrence(rule, today)}
-                  debtName={isRecurringDebt(rule) ? debtNames.get(rule.debtId) : undefined}
-                  settled={!rule.active && ruleRemaining(rule, debts, transactions, today) === 0}
+                  targetName={targetName(rule)}
+                  settled={!rule.active && ruleRemaining(rule, ctx, today) === 0}
                   debtOptions={options}
+                  goalOptions={goalChoices}
                   onToggle={() => onToggle(rule)}
                   onEdit={(input) => onEdit(rule.id, input)}
                   onDelete={async () => {

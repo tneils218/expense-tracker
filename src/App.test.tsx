@@ -241,6 +241,47 @@ describe('<App />', () => {
     expect(screen.getAllByRole('button', { name: /^Sửa Trả nợ Nam −1\.000\.000/ })).toHaveLength(1)
   })
 
+  it('tiết kiệm định kỳ: tự góp vào mục tiêu, không vượt số còn thiếu, xóa khoản định kỳ thì xóa luôn các lần góp', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
+    await user.type(screen.getByLabelText('Tên mục tiêu'), 'Laptop')
+    await user.type(screen.getByLabelText('Số tiền cần có (VND)'), '8000000')
+    await user.click(screen.getByRole('button', { name: 'Thêm mục tiêu' }))
+    await screen.findByRole('heading', { name: 'Laptop' })
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Tiết kiệm' }))
+    await user.type(screen.getByLabelText('Tên khoản'), 'Để dành laptop')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '3000000')
+    await user.selectOptions(screen.getByLabelText('Góp vào mục tiêu'), screen.getByRole('option', { name: /^Laptop/ }))
+    // Ngày 1 của 2 tháng trước → 3 lần: 3tr, 3tr, 2tr
+    const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), `01/${m}/${y}`)
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản tiết kiệm định kỳ' }))
+    expect(await screen.findByText('Đã đạt mục tiêu, ngừng tự góp')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
+    expect(await screen.findByText('Đã đạt')).toBeInTheDocument()
+    await user.click(screen.getByText('Lịch sử góp và rút (3)'))
+    // Lần góp tự động không xóa lẻ được
+    expect(screen.getAllByRole('img', { name: /^Không xóa được lần Góp/ })).toHaveLength(3)
+
+    // Tiền để dành không phải chi tiêu
+    await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
+    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('button', { name: 'Xóa Để dành laptop' }))
+    await screen.findByText(/Chưa có khoản định kỳ nào/)
+    await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
+    expect(await screen.findByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
+    expect(screen.queryByText(/Lịch sử góp và rút/)).not.toBeInTheDocument()
+  })
+
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
     fakeFailures.nextFetch = true
     const user = userEvent.setup()

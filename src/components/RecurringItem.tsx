@@ -5,6 +5,7 @@ import { recurringIcon } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
 import type { DebtOption } from '../lib/debt'
+import type { GoalOption } from '../lib/goals'
 import type { Recurring, RecurringInput } from '../types/recurring'
 import { EditDialog } from './EditDialog'
 import { RecurringForm } from './RecurringForm'
@@ -17,33 +18,57 @@ interface Props {
   onDelete: () => Promise<void>
   /** Lưu bản sửa; trả về thông báo lỗi hoặc null */
   onEdit: (input: RecurringInput) => Promise<string | null>
-  /** Tên khoản nợ nếu là khoản trả / thu nợ định kỳ */
-  debtName?: string | undefined
-  /** Khoản nợ đã trả / thu đủ → khoản định kỳ đã tự dừng */
+  /** Tên khoản nợ (trả / thu nợ định kỳ) hoặc mục tiêu (tiết kiệm định kỳ) */
+  targetName?: string | undefined
+  /** Khoản nợ đã trả / thu đủ, hoặc mục tiêu đã đạt → khoản định kỳ đã tự dừng */
   settled?: boolean
-  /** Lựa chọn khoản nợ cho form sửa */
+  /** Lựa chọn cho form sửa */
   debtOptions?: readonly DebtOption[]
+  goalOptions?: readonly GoalOption[]
 }
 
 const iconButton = `grid size-8 shrink-0 place-items-center sm:size-9 rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 ${colorTransition} ${focusRing}`
 
 /** Một khoản định kỳ: icon, tên, lịch, số tiền có dấu, nút tạm dừng/tiếp tục và xóa. */
-export function RecurringItem({ rule, next, onToggle, onDelete, onEdit, debtName, settled = false, debtOptions = [] }: Props) {
+export function RecurringItem({
+  rule,
+  next,
+  onToggle,
+  onDelete,
+  onEdit,
+  targetName,
+  settled = false,
+  debtOptions = [],
+  goalOptions = [],
+}: Props) {
   const [isPending, startTransition] = useTransition()
   const [editing, setEditing] = useState(false)
-  const isExpense = rule.kind === 'expense'
-  const baseGroup = isExpense ? CATEGORY_LABELS[rule.category] : SOURCE_LABELS[rule.source]
-  const group = debtName ? `${baseGroup} ${debtName}` : baseGroup
-  const status = next ? `Lần tới: ${formatDate(next)}` : settled ? (isExpense ? 'Đã trả xong, ngừng tự trả' : 'Đã thu đủ, ngừng tự thu') : 'Đang tạm dừng'
-  const amountText = `${isExpense ? '−' : '+'}${formatVND(rule.amount)}`
-  const amountColor = isExpense ? 'text-expense' : 'text-income'
+  const look = (() => {
+    switch (rule.kind) {
+      case 'expense':
+        return { group: CATEGORY_LABELS[rule.category], done: 'Đã trả xong, ngừng tự trả', sign: '−', color: 'text-expense', badge: 'bg-expense/10 text-expense' }
+      case 'income':
+        return { group: SOURCE_LABELS[rule.source], done: 'Đã thu đủ, ngừng tự thu', sign: '+', color: 'text-income', badge: 'bg-income/10 text-income' }
+      case 'saving':
+        // Không phải thu / chi → không dấu ±, màu nhấn của app
+        return { group: 'Tiết kiệm', done: 'Đã đạt mục tiêu, ngừng tự góp', sign: '', color: 'text-accent', badge: 'bg-accent/10 text-accent' }
+      default: {
+        const unreachable: never = rule
+        return unreachable
+      }
+    }
+  })()
+  const group = targetName ? `${look.group} ${targetName}` : look.group
+  const status = next ? `Lần tới: ${formatDate(next)}` : settled ? look.done : 'Đang tạm dừng'
+  const amountText = `${look.sign}${formatVND(rule.amount)}`
+  const amountColor = look.color
 
   return (
     <div className={`flex items-center gap-2 py-3 sm:gap-3 ${rule.active ? '' : 'opacity-60'}`}>
       <span
         aria-hidden="true"
         className={`hidden size-10 shrink-0 sm:grid place-items-center rounded-full ${
-          !rule.active ? 'bg-gray-100 text-gray-500' : isExpense ? 'bg-expense/10 text-expense' : 'bg-income/10 text-income'
+          !rule.active ? 'bg-gray-100 text-gray-500' : look.badge
         }`}
       >
         {createElement(recurringIcon(rule), { size: 18, strokeWidth: 1.75 })}
@@ -97,6 +122,7 @@ export function RecurringItem({ rule, next, onToggle, onDelete, onEdit, debtName
           <RecurringForm
             initial={rule}
             debts={debtOptions}
+            goals={goalOptions}
             onSubmit={async (input) => {
               const error = await onEdit(input)
               if (!error) startOutsideTransition(() => setEditing(false))

@@ -130,25 +130,43 @@ export async function deleteRecurring(id: string): Promise<void> {
   data.recurring = data.recurring.filter((r) => r.id !== id)
   // on delete cascade
   data.transactions = data.transactions.filter((t) => t.recurringId !== id)
+  data.contributions = data.contributions.filter((c) => c.recurringId !== id)
 }
 
 export async function applyRecurring(rule: Recurring, today: string, remaining: number | null): Promise<AppliedRecurring> {
   const plan = planOccurrences(rule, today, remaining)
   const active = plan.settled ? false : rule.active
-  if (plan.occurrences.length === 0 && plan.lastPeriod === rule.lastPeriod && active === rule.active) return { rule, created: [] }
+  if (plan.occurrences.length === 0 && plan.lastPeriod === rule.lastPeriod && active === rule.active) {
+    return { rule, created: [], contributions: [] }
+  }
   await network()
   if (fakeFailures.applyRecurring) throw new Error('Tạo giao dịch định kỳ thất bại: không có quyền truy cập dữ liệu.')
-  const created = plan.occurrences.map((occ): Transaction => {
-    const base = { id: crypto.randomUUID(), amount: occ.amount, date: occ.date, note: rule.name, recurringId: rule.id }
-    if (rule.kind === 'income') {
-      return rule.source === 'debt' ? { ...base, kind: 'income', source: 'debt', debtId: rule.debtId } : { ...base, kind: 'income', source: rule.source }
-    }
-    return rule.category === 'debt'
-      ? { ...base, kind: 'expense', category: 'debt', debtId: rule.debtId }
-      : { ...base, kind: 'expense', category: rule.category }
-  })
-  mine().transactions.unshift(...created)
-  return { rule: await updateRecurring(rule.id, { active, lastPeriod: plan.lastPeriod }), created }
+  const data = mine()
+  let created: Transaction[] = []
+  let contributions: GoalContribution[] = []
+  if (rule.kind === 'saving') {
+    contributions = plan.occurrences.map((occ) => ({
+      id: crypto.randomUUID(),
+      goalId: rule.goalId,
+      amount: occ.amount,
+      date: occ.date,
+      note: rule.name,
+      recurringId: rule.id,
+    }))
+    data.contributions.unshift(...contributions)
+  } else {
+    created = plan.occurrences.map((occ): Transaction => {
+      const base = { id: crypto.randomUUID(), amount: occ.amount, date: occ.date, note: rule.name, recurringId: rule.id }
+      if (rule.kind === 'income') {
+        return rule.source === 'debt' ? { ...base, kind: 'income', source: 'debt', debtId: rule.debtId } : { ...base, kind: 'income', source: rule.source }
+      }
+      return rule.category === 'debt'
+        ? { ...base, kind: 'expense', category: 'debt', debtId: rule.debtId }
+        : { ...base, kind: 'expense', category: rule.category }
+    })
+    data.transactions.unshift(...created)
+  }
+  return { rule: await updateRecurring(rule.id, { active, lastPeriod: plan.lastPeriod }), created, contributions }
 }
 
 export async function saveBudget(category: RegularExpenseCategory, amount: number): Promise<Budget> {
@@ -187,6 +205,7 @@ export async function deleteGoal(id: string): Promise<void> {
   data.goals = data.goals.filter((g) => g.id !== id)
   // on delete cascade
   data.contributions = data.contributions.filter((c) => c.goalId !== id)
+  data.recurring = data.recurring.filter((r) => !(r.kind === 'saving' && r.goalId === id))
 }
 
 export async function insertContribution(input: GoalContributionInput): Promise<GoalContribution> {
@@ -199,6 +218,8 @@ export async function insertContribution(input: GoalContributionInput): Promise<
 export async function deleteContribution(id: string): Promise<void> {
   await network()
   const data = mine()
+  // Giống policy RLS: lần góp tự động không xóa lẻ được
+  if (data.contributions.find((c) => c.id === id)?.recurringId) throw new Error('Không xóa được: lần góp này do khoản định kỳ tạo. Xóa khoản định kỳ trước.')
   data.contributions = data.contributions.filter((c) => c.id !== id)
 }
 

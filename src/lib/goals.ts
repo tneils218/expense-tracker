@@ -101,3 +101,17 @@ export function parseContributionForm(formData: FormData, goalId: string, saved:
 
   return { goalId, amount: withdraw ? -amount : amount, date }
 }
+
+/** Một lựa chọn trong ô "Mục tiêu" của form định kỳ tiết kiệm */
+export interface GoalOption {
+  id: string
+  /** "Quỹ dự phòng (còn thiếu 18.000.000 ₫)" / "Tai nghe (đã đạt)" */
+  label: string
+}
+
+export function goalOptions(goals: readonly SavingsGoal[], contributions: readonly GoalContribution[]): GoalOption[] {
+  return sortGoals(goals, contributions).map((goal) => {
+    const remaining = Math.max(0, goal.target - goalSaved(goal, contributions))
+    return { id: goal.id, label: `${goal.name} (${remaining > 0 ? `còn thiếu ${formatVND(remaining)}` : 'đã đạt'})` }
+  })
+}

@@ -1,5 +1,6 @@
 // Khoản định kỳ: thu/chi tự cộng/trừ vào mỗi tháng.
-// Cùng kiểu discriminated union với Transaction — `kind` quyết định có `category` hay `source`.
+// Cùng kiểu discriminated union với Transaction — `kind` quyết định có `category` hay `source`;
+// riêng 'saving' góp vào mục tiêu tiết kiệm (`goalId`).
 import type { DistributiveOmit, RegularExpenseCategory, RegularIncomeSource } from './transaction'
 
 interface BaseRecurring {
@@ -43,7 +44,14 @@ export interface RecurringDebtCollection extends BaseRecurring {
 }
 
 export type RecurringDebt = RecurringDebtPayment | RecurringDebtCollection
-export type Recurring = RecurringExpense | RecurringIncome | RecurringDebt
+
+/** Tiết kiệm hằng tháng: mỗi lần là một lần góp vào mục tiêu (không phải giao dịch thu / chi) */
+export interface RecurringSaving extends BaseRecurring {
+  kind: 'saving'
+  goalId: string
+}
+
+export type Recurring = RecurringExpense | RecurringIncome | RecurringDebt | RecurringSaving
 
 /** Dữ liệu form: id, lastPeriod, active do hệ thống quản lý */
 export type RecurringInput = DistributiveOmit<Recurring, 'id' | 'lastPeriod' | 'active'>

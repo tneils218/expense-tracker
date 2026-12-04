@@ -1,9 +1,11 @@
 // Logic thuần của khoản định kỳ — không gọi mạng, có test.
 import type { Debt } from '../types/debt'
 import type { Occurrence, PlannedOccurrence, Recurring, RecurringDebt, RecurringInput } from '../types/recurring'
+import type { GoalContribution, SavingsGoal } from '../types/goal'
 import type { Transaction } from '../types/transaction'
 import { addMonths, daysInMonth } from './dashboard'
 import { debtProgress } from './debt'
+import { goalSaved } from './goals'
 import { toMonthKey } from './format'
 import { formText } from './transactionForm'
 import { ISO_DATE, isRegularExpenseCategory, isRegularIncomeSource } from './validate'
@@ -65,7 +67,9 @@ export function resumedLastPeriod(rule: Recurring, today: string): string | null
 export interface RecurringTotals {
   income: number
   expense: number
-  /** income − expense */
+  /** Tự góp vào mục tiêu tiết kiệm — không phải chi tiêu nhưng không còn để tiêu */
+  saving: number
+  /** income − expense − saving */
   net: number
 }
 
@@ -73,12 +77,14 @@ export interface RecurringTotals {
 export function recurringTotals(rules: readonly Recurring[]): RecurringTotals {
   let income = 0
   let expense = 0
+  let saving = 0
   for (const r of rules) {
     if (!r.active) continue
     if (r.kind === 'income') income += r.amount
+    else if (r.kind === 'saving') saving += r.amount
     else expense += r.amount
   }
-  return { income, expense, net: income - expense }
+  return { income, expense, saving, net: income - expense - saving }
 }
 
 /** Đang chạy trước, trong mỗi nhóm theo ngày trong tháng. */
@@ -110,6 +116,10 @@ export function parseRecurringForm(formData: FormData): RecurringInput | string 
     if (!isRegularExpenseCategory(category)) return 'Chọn danh mục'
     return { ...base, kind, category }
   }
+  if (kind === 'saving') {
+    const goalId = formText(formData, 'goalId')
+    return goalId ? { ...base, kind, goalId } : 'Chọn mục tiêu tiết kiệm'
+  }
   if (kind === 'income') {
     const source = formText(formData, 'source')
     if (source === 'debt') return debtId ? { ...base, kind, source, debtId } : 'Chọn khoản cho vay cần thu'
@@ -125,30 +135,43 @@ export function parseRecurringForm(formData: FormData): RecurringInput | string 
  */
 export function upcomingThisMonth(rules: readonly Recurring[], today: string): { rule: Recurring; date: string }[] {
   const month = toMonthKey(today)
-  return rules
-    .map((rule) => ({ rule, date: nextOccurrence(rule, today) }))
-    .filter((x): x is { rule: Recurring; date: string } => x.date !== null && toMonthKey(x.date) === month)
-    .toSorted((a, b) => a.date.localeCompare(b.date))
+  const result: { rule: Recurring; date: string }[] = []
+  for (const rule of rules) {
+    // Tiết kiệm không phải thu / chi → không ảnh hưởng tổng, không cần nhắc
+    if (rule.kind === 'saving') continue
+    const date = nextOccurrence(rule, today)
+    if (date !== null && toMonthKey(date) === month) result.push({ rule, date })
+  }
+  return result.toSorted((a, b) => a.date.localeCompare(b.date))
 }
 
 /** Khoản định kỳ trả nợ (chi 'debt') hoặc thu nợ (thu 'debt') */
 export function isRecurringDebt(rule: Recurring | RecurringInput): rule is RecurringDebt {
-  return rule.kind === 'expense' ? rule.category === 'debt' : rule.source === 'debt'
+  if (rule.kind === 'expense') return rule.category === 'debt'
+  return rule.kind === 'income' && rule.source === 'debt'
+}
+
+/** Dữ liệu cần để biết khoản định kỳ còn được ghi bao nhiêu */
+export interface RemainingContext {
+  debts: readonly Debt[]
+  transactions: readonly Transaction[]
+  goals: readonly SavingsGoal[]
+  contributions: readonly GoalContribution[]
 }
 
 /**
- * Số còn phải trả / thu của khoản nợ mà khoản định kỳ trỏ tới; null nếu không phải khoản trả nợ.
- * Khoản nợ không còn (đã xóa) → 0: không tạo gì nữa.
+ * Số còn được ghi của khoản định kỳ có giới hạn: còn phải trả / thu của khoản nợ,
+ * hoặc còn thiếu của mục tiêu tiết kiệm. null = khoản thường, không giới hạn.
+ * Khoản nợ / mục tiêu không còn (đã xóa) → 0: không tạo gì nữa.
  */
-export function ruleRemaining(
-  rule: Recurring,
-  debts: readonly Debt[],
-  transactions: readonly Transaction[],
-  today: string,
-): number | null {
+export function ruleRemaining(rule: Recurring, ctx: RemainingContext, today: string): number | null {
+  if (rule.kind === 'saving') {
+    const goal = ctx.goals.find((g) => g.id === rule.goalId)
+    return goal ? Math.max(0, goal.target - goalSaved(goal, ctx.contributions)) : 0
+  }
   if (!isRecurringDebt(rule)) return null
-  const debt = debts.find((d) => d.id === rule.debtId)
-  return debt ? debtProgress(debt, transactions, today).remaining : 0
+  const debt = ctx.debts.find((d) => d.id === rule.debtId)
+  return debt ? debtProgress(debt, ctx.transactions, today).remaining : 0
 }
 
 export interface RecurringPlan {
@@ -162,7 +185,7 @@ export interface RecurringPlan {
 
 /**
  * Lập các lần ghi cho khoản định kỳ tới hôm nay.
- * `remaining` (từ ruleRemaining): khoản trả nợ không ghi vượt số còn lại — lần cuối có thể nhỏ hơn
+ * `remaining` (từ ruleRemaining): khoản trả nợ / tiết kiệm không ghi vượt số còn lại — lần cuối có thể nhỏ hơn
  * số định kỳ, các tháng sau đó bỏ qua. null = khoản thường, ghi đúng số định kỳ mỗi tháng.
  */
 export function planOccurrences(rule: Recurring, today: string, remaining: number | null): RecurringPlan {

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Clock, Pencil, PiggyBank, Trash2, X } from 'lucide-react'
+import { CalendarClock, CircleAlert, CircleCheck, Clock, Lock, Pencil, PiggyBank, Trash2, X } from 'lucide-react'
 import { startTransition, useActionState, useState } from 'react'
 import { parseContributionForm, type GoalProgress } from '../lib/goals'
 import { formatDate, formatVND, todayISO } from '../lib/format'
@@ -22,6 +22,8 @@ interface Props {
   onDeleteContribution: (id: string) => Promise<void>
   onEdit: (input: SavingsGoalInput) => Promise<string | null>
   onDelete: () => Promise<void>
+  /** Khoản định kỳ đang tự góp cho mục tiêu này */
+  autoPlans?: readonly { id: string; amount: number; dayOfMonth: number }[]
 }
 
 /** Huy hiệu trạng thái: luôn có icon + chữ, không chỉ dựa vào màu. */
@@ -51,7 +53,7 @@ function StatusBadge({ progress }: { progress: GoalProgress }) {
   return null
 }
 
-export function GoalCard({ goal, progress, history, onContribute, onDeleteContribution, onEdit, onDelete }: Props) {
+export function GoalCard({ goal, progress, history, onContribute, onDeleteContribution, onEdit, onDelete, autoPlans = [] }: Props) {
   const [editing, setEditing] = useState(false)
   const [state, contributeAction, isPending] = useActionState<ContributeState, FormData>(async (_prev, formData) => {
     const result = parseContributionForm(formData, goal.id, progress.saved)
@@ -90,6 +92,13 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
             )}
           </p>
           {goal.note && <p className="truncate text-sm text-gray-600">{goal.note}</p>}
+          {!progress.isReached &&
+            autoPlans.map((plan) => (
+              <p key={plan.id} className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-600">
+                <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
+                Tự góp <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.amount)}</span> ngày {plan.dayOfMonth} hằng tháng
+              </p>
+            ))}
         </div>
         <button
           type="button"
@@ -197,20 +206,32 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
               return (
                 <li key={c.id} className="flex items-center gap-3 py-1.5">
                   <span className="text-gray-500 tabular-nums">{formatDate(c.date)}</span>
-                  <span className="flex-1 text-gray-600">{deposit ? 'Góp' : 'Rút'}</span>
+                  <span className="flex-1 text-gray-600">{deposit ? (c.recurringId ? 'Tự góp' : 'Góp') : 'Rút'}</span>
                   <span className={`font-medium tabular-nums ${deposit ? 'text-income' : 'text-gray-900'}`}>
                     {deposit ? '+' : '−'}
                     {formatVND(Math.abs(c.amount))}
                   </span>
-                  <form action={() => onDeleteContribution(c.id)}>
-                    <button
-                      type="submit"
-                      aria-label={`Xóa lần ${label}`}
-                      className={`grid size-7 place-items-center rounded-full text-gray-400 hover:bg-expense/10 hover:text-expense ${colorTransition} ${focusRing}`}
+                  {c.recurringId ? (
+                    // Lần góp tự động: chỉ mất khi xóa khoản định kỳ (giống giao dịch định kỳ)
+                    <span
+                      role="img"
+                      aria-label={`Không xóa được lần ${label}: do khoản định kỳ tạo`}
+                      title="Do khoản định kỳ tạo. Xóa khoản định kỳ sẽ xóa luôn các lần góp này."
+                      className="grid size-7 cursor-help place-items-center text-gray-300"
                     >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </form>
+                      <Lock size={13} aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <form action={() => onDeleteContribution(c.id)}>
+                      <button
+                        type="submit"
+                        aria-label={`Xóa lần ${label}`}
+                        className={`grid size-7 place-items-center rounded-full text-gray-400 hover:bg-expense/10 hover:text-expense ${colorTransition} ${focusRing}`}
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </form>
+                  )}
                 </li>
               )
             })}

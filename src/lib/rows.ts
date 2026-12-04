@@ -3,7 +3,7 @@ import type { Budget } from '../types/budget'
 import type { BudgetRow, Database, DebtRow, GoalContributionRow, RecurringRow, SavingsGoalRow, TransactionRow } from '../types/database'
 import type { Debt, DebtInput } from '../types/debt'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
-import type { PlannedOccurrence, Recurring, RecurringInput } from '../types/recurring'
+import type { PlannedOccurrence, Recurring, RecurringInput, RecurringSaving } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
 import { isBudget, isDebt, isGoalContribution, isRecurring, isSavingsGoal, isTransaction } from './validate'
 
@@ -97,8 +97,9 @@ export function rowToRecurring(row: RecurringRow): Recurring | null {
     lastPeriod: row.last_period,
     active: row.active,
     ...optional('note', row.note),
-    ...(row.kind === 'income' ? { source: row.source } : { category: row.category }),
+    ...(row.kind === 'income' ? { source: row.source } : row.kind === 'expense' ? { category: row.category } : {}),
     ...(row.debt_id !== null ? { debtId: row.debt_id } : {}),
+    ...(row.goal_id !== null ? { goalId: row.goal_id } : {}),
   }
   return isRecurring(candidate) ? candidate : null
 }
@@ -112,14 +113,15 @@ export function recurringToInsert(input: RecurringInput): RecurringInsert {
     start_month: input.startMonth,
     note: input.note ?? null,
   }
+  if (input.kind === 'saving') return { ...base, source: null, category: null, debt_id: null, goal_id: input.goalId }
   if (input.kind === 'income') {
-    return { ...base, source: input.source, category: null, debt_id: input.source === 'debt' ? input.debtId : null }
+    return { ...base, source: input.source, category: null, debt_id: input.source === 'debt' ? input.debtId : null, goal_id: null }
   }
-  return { ...base, source: null, category: input.category, debt_id: input.category === 'debt' ? input.debtId : null }
+  return { ...base, source: null, category: input.category, debt_id: input.category === 'debt' ? input.debtId : null, goal_id: null }
 }
 
-/** Một lần đến hạn của khoản định kỳ → dòng giao dịch (kèm recurring_id + period cho ràng buộc unique) */
-export function occurrenceToInsert(rule: Recurring, occ: PlannedOccurrence): TransactionInsert {
+/** Một lần đến hạn của khoản định kỳ thu / chi → dòng giao dịch (kèm recurring_id + period cho ràng buộc unique) */
+export function occurrenceToInsert(rule: Exclude<Recurring, RecurringSaving>, occ: PlannedOccurrence): TransactionInsert {
   const base = {
     kind: rule.kind,
     // Khoản trả nợ có thể nhỏ hơn số định kỳ ở lần cuối (không trả vượt số còn lại)
@@ -164,10 +166,17 @@ export function rowToContribution(row: GoalContributionRow): GoalContribution | 
     amount: row.amount,
     date: row.date,
     ...optional('note', row.note),
+    ...optional('recurringId', row.recurring_id),
   }
   return isGoalContribution(candidate) ? candidate : null
 }
 
+/** Lần góp tay: không có recurring_id / period */
 export function contributionToInsert(input: GoalContributionInput): GoalContributionInsert {
-  return { goal_id: input.goalId, amount: input.amount, date: input.date, note: input.note ?? null }
+  return { goal_id: input.goalId, amount: input.amount, date: input.date, note: input.note ?? null, recurring_id: null, period: null }
+}
+
+/** Một lần đến hạn của khoản định kỳ tiết kiệm → lần góp (kèm recurring_id + period chống góp trùng) */
+export function occurrenceToContribution(rule: RecurringSaving, occ: PlannedOccurrence): GoalContributionInsert {
+  return { goal_id: rule.goalId, amount: occ.amount, date: occ.date, note: rule.name, recurring_id: rule.id, period: occ.period }
 }

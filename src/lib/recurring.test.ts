@@ -90,7 +90,7 @@ describe('recurringTotals / sortRecurring', () => {
   const paused = rule({ id: 'r3', active: false, amount: 1, dayOfMonth: 1 })
 
   it('chỉ cộng khoản đang chạy', () => {
-    expect(recurringTotals([rule(), salary, paused])).toEqual({ income: 20_000_000, expense: 5_000_000, net: 15_000_000 })
+    expect(recurringTotals([rule(), salary, paused])).toEqual({ income: 20_000_000, expense: 5_000_000, saving: 0, net: 15_000_000 })
   })
 
   it('đang chạy trước, rồi theo ngày', () => {
@@ -171,9 +171,10 @@ describe('khoản định kỳ trả nợ', () => {
   it('ruleRemaining lấy số còn lại của khoản nợ; khoản nợ đã xóa → 0; khoản thường → null', () => {
     const debts = [{ id: 'd1', direction: 'owe' as const, creditor: 'VPBank', amount: 10_000_000, startDate: '2026-09-01' }]
     const txs = [{ id: 't', kind: 'expense' as const, category: 'debt' as const, debtId: 'd1', amount: 3_000_000, date: '2026-11-01' }]
-    expect(ruleRemaining(payRule, debts, txs, '2026-12-04')).toBe(7_000_000)
-    expect(ruleRemaining(payRule, [], txs, '2026-12-04')).toBe(0)
-    expect(ruleRemaining(rule(), debts, txs, '2026-12-04')).toBeNull()
+    const ctx = { debts, transactions: txs, goals: [], contributions: [] }
+    expect(ruleRemaining(payRule, ctx, '2026-12-04')).toBe(7_000_000)
+    expect(ruleRemaining(payRule, { ...ctx, debts: [] }, '2026-12-04')).toBe(0)
+    expect(ruleRemaining(rule(), ctx, '2026-12-04')).toBeNull()
   })
 
   it('form: "Trả nợ" bắt buộc chọn khoản nợ', () => {
@@ -183,6 +184,45 @@ describe('khoản định kỳ trả nợ', () => {
     expect(parseRecurringForm(form({ kind: 'income', name: 'Hùng trả', amount: '500000', startDate: '2026-12-01', source: 'debt', debtId: 'l1' }))).toMatchObject({
       source: 'debt',
       debtId: 'l1',
+    })
+  })
+})
+
+describe('khoản định kỳ tiết kiệm', () => {
+  const saveRule = rule({ id: 's1', name: 'Để dành', kind: 'saving', goalId: 'g1', amount: 3_000_000, dayOfMonth: 1 } as Partial<Recurring>)
+  const goals = [{ id: 'g1', name: 'Quỹ dự phòng', target: 10_000_000 }]
+  const contributions = [{ id: 'c1', goalId: 'g1', amount: 2_000_000, date: '2026-09-01' }]
+
+  it('số còn được góp = mục tiêu − đã để dành; mục tiêu đã xóa → 0', () => {
+    const ctx = { debts: [], transactions: [], goals, contributions }
+    expect(ruleRemaining(saveRule, ctx, '2026-12-04')).toBe(8_000_000)
+    expect(ruleRemaining(saveRule, { ...ctx, goals: [] }, '2026-12-04')).toBe(0)
+  })
+
+  it('góp không vượt số còn thiếu; đạt mục tiêu thì báo dừng', () => {
+    // 10, 11, 12 đến hạn; còn thiếu 8tr → 3tr, 3tr, 2tr
+    expect(planOccurrences(saveRule, '2026-12-04', 8_000_000)).toMatchObject({
+      occurrences: [{ amount: 3_000_000 }, { amount: 3_000_000 }, { amount: 2_000_000 }],
+      settled: true,
+    })
+  })
+
+  it('tổng định kỳ tách riêng phần để dành; còn lại mỗi tháng đã trừ phần này', () => {
+    const salary = rule({ id: 'r9', kind: 'income', source: 'salary', amount: 15_000_000 } as Partial<Recurring>)
+    expect(recurringTotals([salary, rule(), saveRule])).toEqual({ income: 15_000_000, expense: 5_000_000, saving: 3_000_000, net: 7_000_000 })
+  })
+
+  it('không nằm trong nhắc "chưa tính vào thu / chi"; form bắt buộc chọn mục tiêu', () => {
+    expect(upcomingThisMonth([rule({ kind: 'saving', goalId: 'g1', dayOfMonth: 20, lastPeriod: '2026-11' } as Partial<Recurring>)], '2026-12-04')).toEqual([])
+    const base = { kind: 'saving', name: 'Để dành', amount: '3000000', startDate: '2026-12-01' }
+    expect(parseRecurringForm(form(base))).toBe('Chọn mục tiêu tiết kiệm')
+    expect(parseRecurringForm(form({ ...base, goalId: 'g1' }))).toEqual({
+      kind: 'saving',
+      goalId: 'g1',
+      name: 'Để dành',
+      amount: 3_000_000,
+      dayOfMonth: 1,
+      startMonth: '2026-12',
     })
   })
 })

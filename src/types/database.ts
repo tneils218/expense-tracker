@@ -45,6 +45,7 @@ export type RecurringRow = {
   last_period: string | null
   active: boolean
   debt_id: string | null
+  goal_id: string | null
   note: string | null
   created_at: string
 }
@@ -74,6 +75,8 @@ export type GoalContributionRow = {
   amount: number
   date: string
   note: string | null
+  recurring_id: string | null
+  period: string | null
   created_at: string
 }
 

@@ -14,6 +14,7 @@ import {
   rowToContribution,
   rowToGoal,
   debtToInsert,
+  occurrenceToContribution,
   occurrenceToInsert,
   recurringToInsert,
   rowToBudget,
@@ -34,10 +35,11 @@ export interface UserData {
   contributions: GoalContribution[]
 }
 
-/** Kết quả áp dụng một khoản định kỳ: khoản đã cập nhật lastPeriod + giao dịch mới tạo */
+/** Kết quả áp dụng một khoản định kỳ: khoản đã cập nhật lastPeriod + giao dịch / lần góp mới tạo */
 export interface AppliedRecurring {
   rule: Recurring
   created: Transaction[]
+  contributions: GoalContribution[]
 }
 
 function fail(action: string, error: PostgrestError): never {
@@ -162,8 +164,8 @@ export async function deleteRecurring(id: string): Promise<void> {
 
 /**
  * Tạo giao dịch cho các tháng đã đến hạn rồi ghi lại lastPeriod.
- * `remaining`: số còn phải trả / thu nếu là khoản trả nợ (ruleRemaining), null nếu là khoản thường.
- * Khoản trả nợ đã đủ → tự tạm dừng.
+ * `remaining`: số còn được ghi (ruleRemaining) — còn nợ / còn thiếu của mục tiêu; null nếu là khoản thường.
+ * Khoản nợ đã trả đủ / mục tiêu đã đạt → tự tạm dừng.
  * An toàn khi chạy lại / chạy song song: unique (recurring_id, period) + ignoreDuplicates
  * → tháng đã có giao dịch bị bỏ qua (và không có trong `created`).
  */
@@ -172,7 +174,19 @@ export async function applyRecurring(rule: Recurring, today: string, remaining: 
   const active = plan.settled ? false : rule.active
 
   let created: Transaction[] = []
-  if (plan.occurrences.length > 0) {
+  let contributions: GoalContribution[] = []
+  if (plan.occurrences.length > 0 && rule.kind === 'saving') {
+    // Tiết kiệm: ghi lần góp vào mục tiêu, không tạo giao dịch thu / chi
+    const inserted = await supabase
+      .from('goal_contributions')
+      .upsert(
+        plan.occurrences.map((occ) => occurrenceToContribution(rule, occ)),
+        { onConflict: 'recurring_id,period', ignoreDuplicates: true },
+      )
+      .select()
+    if (inserted.error) fail('Tạo lần góp tiết kiệm định kỳ', inserted.error)
+    contributions = compact(inserted.data.map(rowToContribution), 'lần góp')
+  } else if (plan.occurrences.length > 0 && rule.kind !== 'saving') {
     const inserted = await supabase
       .from('transactions')
       .upsert(
@@ -184,9 +198,9 @@ export async function applyRecurring(rule: Recurring, today: string, remaining: 
     created = compact(inserted.data.map(rowToTransaction), 'giao dịch')
   }
 
-  if (plan.lastPeriod === rule.lastPeriod && active === rule.active) return { rule, created }
+  if (plan.lastPeriod === rule.lastPeriod && active === rule.active) return { rule, created, contributions }
   const updated = await updateRecurring(rule.id, { active, lastPeriod: plan.lastPeriod })
-  return { rule: updated, created }
+  return { rule: updated, created, contributions }
 }
 
 /** Đặt / đổi hạn mức của một danh mục (mỗi danh mục một dòng → upsert theo user_id + category). */
@@ -240,6 +254,8 @@ export async function insertContribution(input: GoalContributionInput): Promise<
 }
 
 export async function deleteContribution(id: string): Promise<void> {
-  const { error } = await supabase.from('goal_contributions').delete().eq('id', id)
+  // RLS chặn xóa không báo lỗi mà chỉ xóa 0 dòng → lấy lại dòng đã xóa để biết có xóa thật không.
+  const { data, error } = await supabase.from('goal_contributions').delete().eq('id', id).select('id')
   if (error) fail('Xóa lần góp', error)
+  if (data.length === 0) throw new Error('Không xóa được: lần góp này do khoản định kỳ tạo. Xóa khoản định kỳ trước.')
 }

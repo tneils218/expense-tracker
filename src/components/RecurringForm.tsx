@@ -3,6 +3,7 @@ import { todayISO } from '../lib/format'
 import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import type { DebtOption } from '../lib/debt'
+import type { GoalOption } from '../lib/goals'
 import { isRecurringDebt, parseRecurringForm, scheduledDate } from '../lib/recurring'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
@@ -21,6 +22,7 @@ interface RawFields {
   note: string
   choice: string
   debtId: string
+  goalId: string
 }
 
 type FormState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; fields: RawFields }
@@ -32,17 +34,28 @@ interface Props {
   initial?: Recurring
   /** Các khoản nợ / cho vay có thể gắn để trả / thu tự động hằng tháng */
   debts?: readonly DebtOption[]
+  /** Các mục tiêu tiết kiệm có thể góp tự động hằng tháng */
+  goals?: readonly GoalOption[]
 }
 
 const KINDS: readonly { value: Kind; label: string }[] = [
   { value: 'expense', label: 'Khoản chi' },
   { value: 'income', label: 'Khoản thu' },
+  { value: 'saving', label: 'Tiết kiệm' },
 ]
 
-export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
+/** Danh mục / nguồn đã chọn của khoản có sẵn (khoản tiết kiệm không có) */
+function choiceOf(rule: Recurring): string {
+  if (rule.kind === 'income') return rule.source
+  if (rule.kind === 'expense') return rule.category
+  return ''
+}
+
+export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Props) {
   const [kind, setKind] = useState<Kind>(initial?.kind ?? 'expense')
   // Lựa chọn danh mục / nguồn đang chọn: "Trả nợ" / "Thu nợ" làm hiện ô chọn khoản nợ
-  const [choice, setChoice] = useState<string>(initial ? (initial.kind === 'income' ? initial.source : initial.category) : '')
+  const [choice, setChoice] = useState<string>(initial ? choiceOf(initial) : '')
+  const goalId = useId()
   const debtId = useId()
   const amountId = useId()
   const startId = useId()
@@ -61,8 +74,9 @@ export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
           amount: get('amount'),
           startDate: get('startDate'),
           note: get('note'),
-          choice: get(kind === 'expense' ? 'category' : 'source'),
+          choice: kind === 'saving' ? '' : get(kind === 'expense' ? 'category' : 'source'),
           debtId: get('debtId'),
+          goalId: get('goalId'),
         },
       }
     }
@@ -79,20 +93,22 @@ export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
             // Ghép lại "ngày bắt đầu" từ tháng bắt đầu + ngày trong tháng
             startDate: scheduledDate(initial.startMonth, initial.dayOfMonth),
             note: initial.note ?? '',
-            choice: initial.kind === 'income' ? initial.source : initial.category,
+            choice: choiceOf(initial),
             debtId: isRecurringDebt(initial) ? initial.debtId : '',
+            goalId: initial.kind === 'saving' ? initial.goalId : '',
           }
         : null
   const isExpense = kind === 'expense'
+  const isSaving = kind === 'saving'
   // Chỉ khoản đúng chiều: chi → khoản mình nợ, thu → khoản cho vay
   const debtChoices = debts.filter((d) => d.direction === (isExpense ? 'owe' : 'lent'))
-  const isDebt = choice === 'debt' && debtChoices.length > 0
+  const isDebt = !isSaving && choice === 'debt' && debtChoices.length > 0
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
       <fieldset>
         <legend className="sr-only">Loại khoản định kỳ</legend>
-        <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1">
+        <div className="grid grid-cols-3 rounded-lg bg-gray-100 p-1">
           {KINDS.map((k) => (
             <label
               key={k.value}
@@ -122,7 +138,17 @@ export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
           <span className="text-sm text-gray-600">Tên khoản</span>
           <input
             name="name"
-            placeholder={isDebt ? (isExpense ? 'Ví dụ: Trả góp xe' : 'Ví dụ: Hùng trả dần') : isExpense ? 'Ví dụ: Tiền nhà' : 'Ví dụ: Lương công ty'}
+            placeholder={
+              isSaving
+                ? 'Ví dụ: Để dành quỹ dự phòng'
+                : isDebt
+                  ? isExpense
+                    ? 'Ví dụ: Trả góp xe'
+                    : 'Ví dụ: Hùng trả dần'
+                  : isExpense
+                    ? 'Ví dụ: Tiền nhà'
+                    : 'Ví dụ: Lương công ty'
+            }
             defaultValue={fields?.name ?? ''}
             className={fieldClass}
           />
@@ -135,7 +161,32 @@ export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
         </div>
       </div>
 
-      {isExpense ? (
+      {isSaving ? (
+        <div>
+          <label htmlFor={goalId} className="text-sm text-gray-600">
+            Góp vào mục tiêu
+          </label>
+          {goals.length === 0 ? (
+            <p className="mt-1 rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm text-gray-600">
+              Chưa có mục tiêu tiết kiệm nào. Tạo mục tiêu ở trang Tiết kiệm trước.
+            </p>
+          ) : (
+            <>
+              <select id={goalId} name="goalId" defaultValue={fields?.goalId ?? ''} className={fieldClass}>
+                <option value="">Chọn mục tiêu</option>
+                {goals.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-gray-500">
+                Mỗi tháng tự ghi một lần góp vào mục tiêu, không vượt số còn thiếu. Đạt mục tiêu thì tự dừng.
+              </p>
+            </>
+          )}
+        </div>
+      ) : isExpense ? (
         <ChoiceChips
           key="category"
           legend="Danh mục"
@@ -211,7 +262,15 @@ export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
         disabled={isPending}
         className={`w-full rounded-lg bg-accent px-4 py-2.5 font-medium text-on-accent hover:bg-accent-hover disabled:opacity-50 ${colorTransition} ${focusRing}`}
       >
-        {isPending ? 'Đang lưu…' : initial ? 'Lưu thay đổi' : isExpense ? 'Thêm khoản chi định kỳ' : 'Thêm khoản thu định kỳ'}
+        {isPending
+          ? 'Đang lưu…'
+          : initial
+            ? 'Lưu thay đổi'
+            : isSaving
+              ? 'Thêm khoản tiết kiệm định kỳ'
+              : isExpense
+                ? 'Thêm khoản chi định kỳ'
+                : 'Thêm khoản thu định kỳ'}
       </button>
     </form>
   )

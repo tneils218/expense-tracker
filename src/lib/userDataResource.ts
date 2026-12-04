@@ -4,6 +4,7 @@ import { applyRecurring, fetchUserData, type UserData } from './api'
 import { todayISO } from './format'
 import { ruleRemaining } from './recurring'
 import type { Recurring } from '../types/recurring'
+import type { GoalContribution } from '../types/goal'
 import type { Transaction } from '../types/transaction'
 
 /** Dữ liệu đã tải + lỗi khi tạo giao dịch định kỳ (nếu có) để App báo cho người dùng */
@@ -36,14 +37,20 @@ export async function syncRecurring(data: UserData, today: string): Promise<Load
   let reason = ''
   const rules: Recurring[] = []
   const created: Transaction[] = []
-  // Tuần tự (không Promise.all): khoản trả nợ tính số còn lại từ cả các lần vừa tạo ở vòng trước,
-  // nên hai khoản định kỳ cùng trỏ một khoản nợ cũng không trả vượt.
+  const contributed: GoalContribution[] = []
+  // Tuần tự (không Promise.all): khoản trả nợ / tiết kiệm tính số còn lại từ cả các lần vừa tạo ở vòng trước,
+  // nên hai khoản định kỳ cùng trỏ một khoản nợ / mục tiêu cũng không ghi vượt.
   for (const rule of data.recurring) {
-    const remaining = ruleRemaining(rule, data.debts, [...created, ...data.transactions], today)
+    const remaining = ruleRemaining(
+      rule,
+      { debts: data.debts, transactions: [...created, ...data.transactions], goals: data.goals, contributions: [...contributed, ...data.contributions] },
+      today,
+    )
     try {
       const result = await applyRecurring(rule, today, remaining)
       rules.push(result.rule)
       created.push(...result.created)
+      contributed.push(...result.contributions)
     } catch (e) {
       console.error('Không tạo được giao dịch định kỳ', rule.name, e)
       failed.push(rule.name)
@@ -58,5 +65,6 @@ export async function syncRecurring(data: UserData, today: string): Promise<Load
     recurring: rules,
     // Giữ thứ tự mới nhất trước như khi tải từ server
     transactions: [...created, ...data.transactions].sort((a, b) => b.date.localeCompare(a.date)),
+    contributions: [...contributed, ...data.contributions],
   }
 }

@@ -17,6 +17,8 @@ export interface GoalContribution {
   amount: number
   date: string // ISO yyyy-mm-dd
   note?: string
+  /** Có = lần góp tự động từ khoản định kỳ tiết kiệm (không xóa lẻ được) */
+  recurringId?: string
 }
 
 export type GoalContributionInput = Omit<GoalContribution, 'id'>
