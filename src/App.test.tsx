@@ -254,7 +254,8 @@ describe('<App />', () => {
 
     await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
     await user.click(screen.getByRole('radio', { name: 'Tiết kiệm' }))
-    await user.type(screen.getByLabelText('Tên khoản'), 'Để dành laptop')
+    // Không có ô tên: tên khoản lấy theo mục tiêu
+    expect(screen.queryByLabelText('Tên khoản')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '3000000')
     await user.selectOptions(screen.getByLabelText('Góp vào mục tiêu'), screen.getByRole('option', { name: /^Laptop/ }))
     // Ngày 1 của 2 tháng trước → 3 lần: 3tr, 3tr, 2tr
@@ -263,6 +264,8 @@ describe('<App />', () => {
     await user.type(screen.getByLabelText('Ngày bắt đầu'), `01/${m}/${y}`)
     await user.click(screen.getByRole('button', { name: 'Thêm khoản tiết kiệm định kỳ' }))
     expect(await screen.findByText('Đã đạt mục tiêu, ngừng tự góp')).toBeInTheDocument()
+    expect(screen.getByText('Laptop')).toBeInTheDocument()
+    expect(screen.getByText(/^Tiết kiệm, ngày 1 hằng tháng/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     expect(await screen.findByText('Đã đạt')).toBeInTheDocument()
@@ -275,7 +278,7 @@ describe('<App />', () => {
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
-    await user.click(screen.getByRole('button', { name: 'Xóa Để dành laptop' }))
+    await user.click(screen.getByRole('button', { name: 'Xóa Laptop' }))
     await screen.findByText(/Chưa có khoản định kỳ nào/)
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     expect(await screen.findByRole('heading', { name: 'Laptop' })).toBeInTheDocument()

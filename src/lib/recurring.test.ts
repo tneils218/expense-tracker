@@ -214,12 +214,15 @@ describe('khoản định kỳ tiết kiệm', () => {
 
   it('không nằm trong nhắc "chưa tính vào thu / chi"; form bắt buộc chọn mục tiêu', () => {
     expect(upcomingThisMonth([rule({ kind: 'saving', goalId: 'g1', dayOfMonth: 20, lastPeriod: '2026-11' } as Partial<Recurring>)], '2026-12-04')).toEqual([])
-    const base = { kind: 'saving', name: 'Để dành', amount: '3000000', startDate: '2026-12-01' }
-    expect(parseRecurringForm(form(base))).toBe('Chọn mục tiêu tiết kiệm')
-    expect(parseRecurringForm(form({ ...base, goalId: 'g1' }))).toEqual({
+    // Không có ô tên: tên khoản lấy theo mục tiêu được chọn
+    const base = { kind: 'saving', amount: '3000000', startDate: '2026-12-01' }
+    const names = new Map([['g1', 'Quỹ dự phòng']])
+    expect(parseRecurringForm(form(base), names)).toBe('Chọn mục tiêu tiết kiệm')
+    expect(parseRecurringForm(form({ ...base, goalId: 'g9' }), names)).toBe('Chọn mục tiêu tiết kiệm')
+    expect(parseRecurringForm(form({ ...base, goalId: 'g1' }), names)).toEqual({
       kind: 'saving',
       goalId: 'g1',
-      name: 'Để dành',
+      name: 'Quỹ dự phòng',
       amount: 3_000_000,
       dayOfMonth: 1,
       startMonth: '2026-12',

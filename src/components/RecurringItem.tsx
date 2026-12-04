@@ -58,7 +58,8 @@ export function RecurringItem({
       }
     }
   })()
-  const group = targetName ? `${look.group} ${targetName}` : look.group
+  // Tên khoản tiết kiệm chính là tên mục tiêu → không lặp lại ở dòng phụ
+  const group = targetName && targetName !== rule.name ? `${look.group} ${targetName}` : look.group
   const status = next ? `Lần tới: ${formatDate(next)}` : settled ? look.done : 'Đang tạm dừng'
   const amountText = `${look.sign}${formatVND(rule.amount)}`
   const amountColor = look.color

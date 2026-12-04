@@ -93,9 +93,14 @@ export function sortRecurring(rules: readonly Recurring[]): Recurring[] {
 }
 
 /** Form khoản định kỳ → RecurringInput, hoặc thông báo lỗi. */
-export function parseRecurringForm(formData: FormData): RecurringInput | string {
+/**
+ * `goalNames`: id → tên mục tiêu. Khoản tiết kiệm không có ô tên — lấy luôn tên mục tiêu được chọn.
+ */
+export function parseRecurringForm(formData: FormData, goalNames: ReadonlyMap<string, string> = new Map()): RecurringInput | string {
   const kind = formText(formData, 'kind')
-  const name = formText(formData, 'name')
+  const goalId = formText(formData, 'goalId')
+  if (kind === 'saving' && !goalNames.has(goalId)) return 'Chọn mục tiêu tiết kiệm'
+  const name = kind === 'saving' ? (goalNames.get(goalId) ?? '') : formText(formData, 'name')
   const amount = Number(formText(formData, 'amount'))
   // Form chỉ có một ô "Ngày bắt đầu": ngày → ngày lặp lại hằng tháng, tháng → tháng bắt đầu
   const startDate = formText(formData, 'startDate')
@@ -116,10 +121,7 @@ export function parseRecurringForm(formData: FormData): RecurringInput | string 
     if (!isRegularExpenseCategory(category)) return 'Chọn danh mục'
     return { ...base, kind, category }
   }
-  if (kind === 'saving') {
-    const goalId = formText(formData, 'goalId')
-    return goalId ? { ...base, kind, goalId } : 'Chọn mục tiêu tiết kiệm'
-  }
+  if (kind === 'saving') return { ...base, kind, goalId }
   if (kind === 'income') {
     const source = formText(formData, 'source')
     if (source === 'debt') return debtId ? { ...base, kind, source, debtId } : 'Chọn khoản cho vay cần thu'

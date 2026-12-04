@@ -62,7 +62,7 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   const today = todayISO()
 
   const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
-    const result = parseRecurringForm(formData)
+    const result = parseRecurringForm(formData, new Map(goals.map((g) => [g.id, g.name])))
     const error = typeof result === 'string' ? result : await onSubmit(result)
     if (error) {
       const get = (name: string) => formText(formData, name)
@@ -134,25 +134,26 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
       </fieldset>
 
       <div className="grid items-start gap-3 sm:grid-cols-2">
-        <label className="block">
-          <span className="text-sm text-gray-600">Tên khoản</span>
-          <input
-            name="name"
-            placeholder={
-              isSaving
-                ? 'Ví dụ: Để dành quỹ dự phòng'
-                : isDebt
+        {/* Tiết kiệm: tên khoản = tên mục tiêu được chọn → không cần ô tên */}
+        {!isSaving && (
+          <label className="block">
+            <span className="text-sm text-gray-600">Tên khoản</span>
+            <input
+              name="name"
+              placeholder={
+                isDebt
                   ? isExpense
                     ? 'Ví dụ: Trả góp xe'
                     : 'Ví dụ: Hùng trả dần'
                   : isExpense
                     ? 'Ví dụ: Tiền nhà'
                     : 'Ví dụ: Lương công ty'
-            }
-            defaultValue={fields?.name ?? ''}
-            className={fieldClass}
-          />
-        </label>
+              }
+              defaultValue={fields?.name ?? ''}
+              className={fieldClass}
+            />
+          </label>
+        )}
         <div>
           <label htmlFor={amountId} className="text-sm text-gray-600">
             Số tiền mỗi tháng (VND)
