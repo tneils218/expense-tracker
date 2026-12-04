@@ -6,7 +6,7 @@ import type { Debt, DebtInput } from '../types/debt'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
 import type { Recurring, RecurringInput } from '../types/recurring'
 import type { RegularExpenseCategory, Transaction, TransactionInput } from '../types/transaction'
-import { dueOccurrences } from './recurring'
+import { planOccurrences } from './recurring'
 import {
   compact,
   contributionToInsert,
@@ -162,25 +162,31 @@ export async function deleteRecurring(id: string): Promise<void> {
 
 /**
  * Tạo giao dịch cho các tháng đã đến hạn rồi ghi lại lastPeriod.
+ * `remaining`: số còn phải trả / thu nếu là khoản trả nợ (ruleRemaining), null nếu là khoản thường.
+ * Khoản trả nợ đã đủ → tự tạm dừng.
  * An toàn khi chạy lại / chạy song song: unique (recurring_id, period) + ignoreDuplicates
  * → tháng đã có giao dịch bị bỏ qua (và không có trong `created`).
  */
-export async function applyRecurring(rule: Recurring, today: string): Promise<AppliedRecurring> {
-  const due = dueOccurrences(rule, today)
-  const last = due.at(-1)
-  if (!last) return { rule, created: [] }
+export async function applyRecurring(rule: Recurring, today: string, remaining: number | null): Promise<AppliedRecurring> {
+  const plan = planOccurrences(rule, today, remaining)
+  const active = plan.settled ? false : rule.active
 
-  const inserted = await supabase
-    .from('transactions')
-    .upsert(
-      due.map((occ) => occurrenceToInsert(rule, occ)),
-      { onConflict: 'recurring_id,period', ignoreDuplicates: true },
-    )
-    .select()
-  if (inserted.error) fail('Tạo giao dịch định kỳ', inserted.error)
+  let created: Transaction[] = []
+  if (plan.occurrences.length > 0) {
+    const inserted = await supabase
+      .from('transactions')
+      .upsert(
+        plan.occurrences.map((occ) => occurrenceToInsert(rule, occ)),
+        { onConflict: 'recurring_id,period', ignoreDuplicates: true },
+      )
+      .select()
+    if (inserted.error) fail('Tạo giao dịch định kỳ', inserted.error)
+    created = compact(inserted.data.map(rowToTransaction), 'giao dịch')
+  }
 
-  const updated = await updateRecurring(rule.id, { active: rule.active, lastPeriod: last.period })
-  return { rule: updated, created: compact(inserted.data.map(rowToTransaction), 'giao dịch') }
+  if (plan.lastPeriod === rule.lastPeriod && active === rule.active) return { rule, created }
+  const updated = await updateRecurring(rule.id, { active, lastPeriod: plan.lastPeriod })
+  return { rule: updated, created }
 }
 
 /** Đặt / đổi hạn mức của một danh mục (mỗi danh mục một dòng → upsert theo user_id + category). */

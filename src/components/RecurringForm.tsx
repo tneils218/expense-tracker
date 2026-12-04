@@ -2,7 +2,8 @@ import { useActionState, useId, useState } from 'react'
 import { todayISO } from '../lib/format'
 import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
-import { parseRecurringForm, scheduledDate } from '../lib/recurring'
+import type { DebtOption } from '../lib/debt'
+import { isRecurringDebt, parseRecurringForm, scheduledDate } from '../lib/recurring'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import type { Recurring, RecurringInput } from '../types/recurring'
@@ -19,6 +20,7 @@ interface RawFields {
   startDate: string
   note: string
   choice: string
+  debtId: string
 }
 
 type FormState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; fields: RawFields }
@@ -28,6 +30,8 @@ interface Props {
   onSubmit: (input: RecurringInput) => Promise<string | null>
   /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi" */
   initial?: Recurring
+  /** Các khoản nợ / cho vay có thể gắn để trả / thu tự động hằng tháng */
+  debts?: readonly DebtOption[]
 }
 
 const KINDS: readonly { value: Kind; label: string }[] = [
@@ -35,8 +39,11 @@ const KINDS: readonly { value: Kind; label: string }[] = [
   { value: 'income', label: 'Khoản thu' },
 ]
 
-export function RecurringForm({ onSubmit, initial }: Props) {
+export function RecurringForm({ onSubmit, initial, debts = [] }: Props) {
   const [kind, setKind] = useState<Kind>(initial?.kind ?? 'expense')
+  // Lựa chọn danh mục / nguồn đang chọn: "Trả nợ" / "Thu nợ" làm hiện ô chọn khoản nợ
+  const [choice, setChoice] = useState<string>(initial ? (initial.kind === 'income' ? initial.source : initial.category) : '')
+  const debtId = useId()
   const amountId = useId()
   const startId = useId()
   const today = todayISO()
@@ -55,6 +62,7 @@ export function RecurringForm({ onSubmit, initial }: Props) {
           startDate: get('startDate'),
           note: get('note'),
           choice: get(kind === 'expense' ? 'category' : 'source'),
+          debtId: get('debtId'),
         },
       }
     }
@@ -72,9 +80,13 @@ export function RecurringForm({ onSubmit, initial }: Props) {
             startDate: scheduledDate(initial.startMonth, initial.dayOfMonth),
             note: initial.note ?? '',
             choice: initial.kind === 'income' ? initial.source : initial.category,
+            debtId: isRecurringDebt(initial) ? initial.debtId : '',
           }
         : null
   const isExpense = kind === 'expense'
+  // Chỉ khoản đúng chiều: chi → khoản mình nợ, thu → khoản cho vay
+  const debtChoices = debts.filter((d) => d.direction === (isExpense ? 'owe' : 'lent'))
+  const isDebt = choice === 'debt' && debtChoices.length > 0
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
@@ -93,7 +105,10 @@ export function RecurringForm({ onSubmit, initial }: Props) {
                 name="kind"
                 value={k.value}
                 checked={kind === k.value}
-                onChange={() => setKind(k.value)}
+                onChange={() => {
+                  setKind(k.value)
+                  setChoice('')
+                }}
                 className="sr-only"
               />
               {k.label}
@@ -107,7 +122,7 @@ export function RecurringForm({ onSubmit, initial }: Props) {
           <span className="text-sm text-gray-600">Tên khoản</span>
           <input
             name="name"
-            placeholder={isExpense ? 'Ví dụ: Tiền nhà' : 'Ví dụ: Lương công ty'}
+            placeholder={isDebt ? (isExpense ? 'Ví dụ: Trả góp xe' : 'Ví dụ: Hùng trả dần') : isExpense ? 'Ví dụ: Tiền nhà' : 'Ví dụ: Lương công ty'}
             defaultValue={fields?.name ?? ''}
             className={fieldClass}
           />
@@ -126,7 +141,12 @@ export function RecurringForm({ onSubmit, initial }: Props) {
           legend="Danh mục"
           name="category"
           defaultValue={fields?.choice}
-          options={REGULAR_EXPENSE_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c], icon: CATEGORY_ICONS[c] }))}
+          onChange={setChoice}
+          options={[
+            ...REGULAR_EXPENSE_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c], icon: CATEGORY_ICONS[c] })),
+            // "Trả nợ" chỉ có khi đã có khoản nợ để gắn
+            ...(debtChoices.length > 0 ? [{ value: 'debt', label: CATEGORY_LABELS.debt, icon: CATEGORY_ICONS.debt }] : []),
+          ]}
         />
       ) : (
         <ChoiceChips
@@ -134,8 +154,33 @@ export function RecurringForm({ onSubmit, initial }: Props) {
           legend="Nguồn thu"
           name="source"
           defaultValue={fields?.choice}
-          options={REGULAR_INCOME_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s], icon: SOURCE_ICONS[s] }))}
+          onChange={setChoice}
+          options={[
+            ...REGULAR_INCOME_SOURCES.map((s) => ({ value: s, label: SOURCE_LABELS[s], icon: SOURCE_ICONS[s] })),
+            ...(debtChoices.length > 0 ? [{ value: 'debt', label: SOURCE_LABELS.debt, icon: SOURCE_ICONS.debt }] : []),
+          ]}
         />
+      )}
+
+      {isDebt && (
+        <div>
+          <label htmlFor={debtId} className="text-sm text-gray-600">
+            {isExpense ? 'Khoản nợ cần trả' : 'Khoản cho vay cần thu'}
+          </label>
+          <select id={debtId} name="debtId" defaultValue={fields?.debtId ?? ''} className={fieldClass}>
+            <option value="">{isExpense ? 'Chọn khoản nợ' : 'Chọn khoản cho vay'}</option>
+            {debtChoices.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-gray-500">
+            {isExpense
+              ? 'Mỗi tháng tự ghi một lần trả vào khoản nợ này, không vượt số còn nợ. Trả đủ thì tự dừng.'
+              : 'Mỗi tháng tự ghi một lần thu cho khoản cho vay này, không vượt số còn lại. Thu đủ thì tự dừng.'}
+          </p>
+        </div>
       )}
 
       {/* Một ô ngày thay cho "ngày trong tháng" + "tháng bắt đầu": ngày → lặp lại, tháng → bắt đầu */}

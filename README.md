@@ -35,7 +35,7 @@ React 19 + React Compiler · Vite · TypeScript strict (`noUncheckedIndexedAcces
 - **Khóa xóa:** giao dịch sinh từ khoản định kỳ / khoản nợ / cho vay còn tồn tại không xóa được (policy RLS + `src/lib/locks.ts`); xóa nguồn thì xóa luôn các giao dịch đó (on delete cascade).
 - **Truy cập:** mọi lệnh gọi nằm trong `src/lib/api.ts`; dòng DB ↔ kiểu của app ở `src/lib/rows.ts` (có type guard).
 - **Tải dữ liệu:** `use()` + `<Suspense>` (`src/lib/userDataResource.ts`), lỗi thì `ErrorBoundary` hiện nút Thử lại.
-- **Khoản định kỳ:** mỗi lần tải dữ liệu, app tạo giao dịch cho các tháng đã đến hạn mà chưa tạo (`syncRecurring` trong `src/lib/userDataResource.ts`) rồi ghi `last_period`. Ràng buộc `unique (recurring_id, period)` chặn ghi trùng kể cả khi mở 2 tab. Tạm dừng rồi tiếp tục thì không ghi bù các tháng đã dừng; xóa khoản thì xóa luôn các giao dịch đã tạo từ nó.
+- **Khoản định kỳ:** mỗi lần tải dữ liệu, app tạo giao dịch cho các tháng đã đến hạn mà chưa tạo (`syncRecurring` trong `src/lib/userDataResource.ts`) rồi ghi `last_period`. Ràng buộc `unique (recurring_id, period)` chặn ghi trùng kể cả khi mở 2 tab. Tạm dừng rồi tiếp tục thì không ghi bù các tháng đã dừng; xóa khoản thì xóa luôn các giao dịch đã tạo từ nó. Khoản định kỳ có thể gắn với khoản nợ / cho vay ("Trả nợ" / "Thu nợ"): mỗi tháng tự ghi một lần trả / thu, không vượt số còn lại, đủ thì tự tạm dừng (`planOccurrences` trong `src/lib/recurring.ts`).
 - Key localStorage của phiên bản cũ (trước khi có Supabase) được xóa khi app khởi động (`src/lib/localData.ts`).
 
 ### Cài đặt
@@ -57,7 +57,7 @@ Supabase CLI đã có trong devDependencies (`npx supabase …`). Các lệnh:
 | `npm run db:push` | Chạy các migration chưa chạy lên Supabase |
 
 - Lệnh có `--remote` sẽ hỏi **mật khẩu database** (đặt lúc tạo project; quên thì Project Settings → Database → Reset password). Gõ khi được hỏi, hoặc `export SUPABASE_DB_PASSWORD=…` trong terminal — **không** ghi vào file trong repo.
-- Đang dùng SQL Editor (mạng chặn cổng 5432/6543 nên CLI treo ở "Initialising login role…"): chạy các file **chưa chạy** theo thứ tự tên, ví dụ `20261204032756_loans_and_goals.sql` rồi `20261204100000_lock_sourced_transactions.sql`, `20261204110000_cascade_source_transactions.sql`.
+- Đang dùng SQL Editor (mạng chặn cổng 5432/6543 nên CLI treo ở "Initialising login role…"): chạy các file **chưa chạy** theo thứ tự tên, ví dụ `20261204032756_loans_and_goals.sql` rồi `20261204100000_lock_sourced_transactions.sql`, `20261204110000_cascade_source_transactions.sql`, `20261204120000_recurring_debt.sql`.
 - Không sửa file migration đã chạy; muốn đổi schema thì tạo file mới bằng `db:new`.
 - **Đã chạy migration bằng SQL Editor trước đây?** Supabase chưa ghi lịch sử nên `db:push` sẽ chạy lại và lỗi "already exists". Đánh dấu một lần các file đã chạy tay:
   ```sh

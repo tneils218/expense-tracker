@@ -113,8 +113,10 @@ export function isRecurring(v: unknown): v is Recurring {
     typeof active === 'boolean' &&
     (note === undefined || typeof note === 'string')
   if (!baseOk) return false
-  if (kind === 'expense') return isRegularExpenseCategory(v.category)
-  if (kind === 'income') return isRegularIncomeSource(v.source)
+  // Khoản trả / thu nợ định kỳ phải trỏ tới một khoản nợ (khác giao dịch: không chấp nhận null)
+  const hasDebt = typeof v.debtId === 'string' && v.debtId !== ''
+  if (kind === 'expense') return v.category === 'debt' ? hasDebt : isRegularExpenseCategory(v.category)
+  if (kind === 'income') return v.source === 'debt' ? hasDebt : isRegularIncomeSource(v.source)
   return false
 }
 

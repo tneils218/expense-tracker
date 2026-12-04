@@ -3,23 +3,31 @@ import { useOptimistic } from 'react'
 import { RecurringForm } from '../components/RecurringForm'
 import { RecurringItem } from '../components/RecurringItem'
 import { formatVND, todayISO } from '../lib/format'
-import { nextOccurrence, recurringTotals, sortRecurring } from '../lib/recurring'
+import { debtOptions } from '../lib/debt'
+import { isRecurringDebt, nextOccurrence, recurringTotals, ruleRemaining, sortRecurring } from '../lib/recurring'
 import { focusRing } from '../lib/styles'
+import type { Debt } from '../types/debt'
 import type { Recurring, RecurringInput } from '../types/recurring'
+import type { Transaction } from '../types/transaction'
 
 interface Props {
   rules: readonly Recurring[]
+  /** Để gắn khoản định kỳ với khoản nợ / cho vay và biết khoản nào đã trả đủ */
+  debts: readonly Debt[]
+  transactions: readonly Transaction[]
   onAdd: (input: RecurringInput) => Promise<string | null>
   onToggle: (rule: Recurring) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onEdit: (id: string, input: RecurringInput) => Promise<string | null>
 }
 
-export function RecurringPage({ rules, onAdd, onToggle, onDelete, onEdit }: Props) {
+export function RecurringPage({ rules, debts, transactions, onAdd, onToggle, onDelete, onEdit }: Props) {
   const [optimisticRules, removeOptimistic] = useOptimistic(rules, (state, id: string) => state.filter((r) => r.id !== id))
   const today = todayISO()
   const totals = recurringTotals(optimisticRules)
   const sorted = sortRecurring(optimisticRules)
+  const options = debtOptions(debts, transactions, today)
+  const debtNames = new Map(debts.map((d) => [d.id, d.creditor]))
 
   const figures = [
     { label: 'Thu cố định', value: `+${formatVND(totals.income)}`, className: 'text-income' },
@@ -36,7 +44,7 @@ export function RecurringPage({ rules, onAdd, onToggle, onDelete, onEdit }: Prop
       <title>Định kỳ · Quản lý chi tiêu</title>
       <div className="space-y-1">
         <h1 className="text-2xl font-bold">Khoản định kỳ</h1>
-        <p className="text-gray-600">Lương, tiền nhà, internet… Đến ngày, app tự ghi vào Chi tiêu, bạn không cần nhập lại.</p>
+        <p className="text-gray-600">Lương, tiền nhà, trả góp… Đến ngày, app tự ghi vào Chi tiêu, bạn không cần nhập lại.</p>
       </div>
 
       {optimisticRules.length > 0 && (
@@ -61,7 +69,7 @@ export function RecurringPage({ rules, onAdd, onToggle, onDelete, onEdit }: Prop
           Thêm khoản định kỳ
         </summary>
         <div className="border-t border-gray-100 px-5 pt-4 pb-5">
-          <RecurringForm onSubmit={onAdd} />
+          <RecurringForm onSubmit={onAdd} debts={options} />
         </div>
       </details>
 
@@ -80,6 +88,9 @@ export function RecurringPage({ rules, onAdd, onToggle, onDelete, onEdit }: Prop
                 <RecurringItem
                   rule={rule}
                   next={nextOccurrence(rule, today)}
+                  debtName={isRecurringDebt(rule) ? debtNames.get(rule.debtId) : undefined}
+                  settled={!rule.active && ruleRemaining(rule, debts, transactions, today) === 0}
+                  debtOptions={options}
                   onToggle={() => onToggle(rule)}
                   onEdit={(input) => onEdit(rule.id, input)}
                   onDelete={async () => {

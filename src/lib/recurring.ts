@@ -1,6 +1,9 @@
 // Logic thuần của khoản định kỳ — không gọi mạng, có test.
-import type { Occurrence, Recurring, RecurringInput } from '../types/recurring'
+import type { Debt } from '../types/debt'
+import type { Occurrence, PlannedOccurrence, Recurring, RecurringDebt, RecurringInput } from '../types/recurring'
+import type { Transaction } from '../types/transaction'
 import { addMonths, daysInMonth } from './dashboard'
+import { debtProgress } from './debt'
 import { toMonthKey } from './format'
 import { formText } from './transactionForm'
 import { ISO_DATE, isRegularExpenseCategory, isRegularIncomeSource } from './validate'
@@ -99,13 +102,17 @@ export function parseRecurringForm(formData: FormData): RecurringInput | string 
   const startMonth = toMonthKey(startDate)
 
   const base = { name, amount, dayOfMonth, startMonth, ...(note ? { note } : {}) }
+  // "Trả nợ" / "Thu nợ" cần thêm ô chọn khoản nợ (name="debtId")
+  const debtId = formText(formData, 'debtId')
   if (kind === 'expense') {
     const category = formText(formData, 'category')
+    if (category === 'debt') return debtId ? { ...base, kind, category, debtId } : 'Chọn khoản nợ cần trả'
     if (!isRegularExpenseCategory(category)) return 'Chọn danh mục'
     return { ...base, kind, category }
   }
   if (kind === 'income') {
     const source = formText(formData, 'source')
+    if (source === 'debt') return debtId ? { ...base, kind, source, debtId } : 'Chọn khoản cho vay cần thu'
     if (!isRegularIncomeSource(source)) return 'Chọn nguồn thu'
     return { ...base, kind, source }
   }
@@ -122,4 +129,55 @@ export function upcomingThisMonth(rules: readonly Recurring[], today: string): {
     .map((rule) => ({ rule, date: nextOccurrence(rule, today) }))
     .filter((x): x is { rule: Recurring; date: string } => x.date !== null && toMonthKey(x.date) === month)
     .toSorted((a, b) => a.date.localeCompare(b.date))
+}
+
+/** Khoản định kỳ trả nợ (chi 'debt') hoặc thu nợ (thu 'debt') */
+export function isRecurringDebt(rule: Recurring | RecurringInput): rule is RecurringDebt {
+  return rule.kind === 'expense' ? rule.category === 'debt' : rule.source === 'debt'
+}
+
+/**
+ * Số còn phải trả / thu của khoản nợ mà khoản định kỳ trỏ tới; null nếu không phải khoản trả nợ.
+ * Khoản nợ không còn (đã xóa) → 0: không tạo gì nữa.
+ */
+export function ruleRemaining(
+  rule: Recurring,
+  debts: readonly Debt[],
+  transactions: readonly Transaction[],
+  today: string,
+): number | null {
+  if (!isRecurringDebt(rule)) return null
+  const debt = debts.find((d) => d.id === rule.debtId)
+  return debt ? debtProgress(debt, transactions, today).remaining : 0
+}
+
+export interface RecurringPlan {
+  /** Các lần sẽ ghi, kèm số tiền thật */
+  occurrences: PlannedOccurrence[]
+  /** lastPeriod mới: tháng đến hạn cuối cùng (kể cả tháng bỏ qua vì đã trả đủ) */
+  lastPeriod: string | null
+  /** Khoản nợ đã trả / thu đủ → nên tạm dừng khoản định kỳ */
+  settled: boolean
+}
+
+/**
+ * Lập các lần ghi cho khoản định kỳ tới hôm nay.
+ * `remaining` (từ ruleRemaining): khoản trả nợ không ghi vượt số còn lại — lần cuối có thể nhỏ hơn
+ * số định kỳ, các tháng sau đó bỏ qua. null = khoản thường, ghi đúng số định kỳ mỗi tháng.
+ */
+export function planOccurrences(rule: Recurring, today: string, remaining: number | null): RecurringPlan {
+  const due = dueOccurrences(rule, today)
+  const lastPeriod = due.at(-1)?.period ?? rule.lastPeriod
+  if (remaining === null) {
+    return { occurrences: due.map((occ) => ({ ...occ, amount: rule.amount })), lastPeriod, settled: false }
+  }
+  const occurrences: PlannedOccurrence[] = []
+  let left = remaining
+  for (const occ of due) {
+    if (left <= 0) break
+    const amount = Math.min(rule.amount, left)
+    occurrences.push({ ...occ, amount })
+    left -= amount
+  }
+  return { occurrences, lastPeriod, settled: left <= 0 }
 }

@@ -3,7 +3,7 @@
 import type { AppliedRecurring, UserData } from '../lib/api'
 import { isDebtLinked } from '../lib/debt'
 import { deleteLockReason } from '../lib/locks'
-import { dueOccurrences } from '../lib/recurring'
+import { isRecurringDebt, planOccurrences } from '../lib/recurring'
 import { getAuthState } from '../lib/authStore'
 import type { Budget } from '../types/budget'
 import type { Debt, DebtInput } from '../types/debt'
@@ -94,6 +94,7 @@ export async function deleteDebt(id: string): Promise<void> {
   data.debts = data.debts.filter((d) => d.id !== id)
   // on delete cascade
   data.transactions = data.transactions.filter((t) => !(isDebtLinked(t) && t.debtId === id))
+  data.recurring = data.recurring.filter((r) => !(isRecurringDebt(r) && r.debtId === id))
 }
 
 export async function insertRecurring(input: RecurringInput): Promise<Recurring> {
@@ -131,20 +132,23 @@ export async function deleteRecurring(id: string): Promise<void> {
   data.transactions = data.transactions.filter((t) => t.recurringId !== id)
 }
 
-export async function applyRecurring(rule: Recurring, today: string): Promise<AppliedRecurring> {
-  const due = dueOccurrences(rule, today)
-  const last = due.at(-1)
-  if (!last) return { rule, created: [] }
+export async function applyRecurring(rule: Recurring, today: string, remaining: number | null): Promise<AppliedRecurring> {
+  const plan = planOccurrences(rule, today, remaining)
+  const active = plan.settled ? false : rule.active
+  if (plan.occurrences.length === 0 && plan.lastPeriod === rule.lastPeriod && active === rule.active) return { rule, created: [] }
   await network()
   if (fakeFailures.applyRecurring) throw new Error('Tạo giao dịch định kỳ thất bại: không có quyền truy cập dữ liệu.')
-  const created = due.map((occ) => {
-    const base = { id: crypto.randomUUID(), amount: rule.amount, date: occ.date, note: rule.name, recurringId: rule.id }
-    return rule.kind === 'income'
-      ? { ...base, kind: 'income' as const, source: rule.source }
-      : { ...base, kind: 'expense' as const, category: rule.category }
+  const created = plan.occurrences.map((occ): Transaction => {
+    const base = { id: crypto.randomUUID(), amount: occ.amount, date: occ.date, note: rule.name, recurringId: rule.id }
+    if (rule.kind === 'income') {
+      return rule.source === 'debt' ? { ...base, kind: 'income', source: 'debt', debtId: rule.debtId } : { ...base, kind: 'income', source: rule.source }
+    }
+    return rule.category === 'debt'
+      ? { ...base, kind: 'expense', category: 'debt', debtId: rule.debtId }
+      : { ...base, kind: 'expense', category: rule.category }
   })
   mine().transactions.unshift(...created)
-  return { rule: await updateRecurring(rule.id, { active: rule.active, lastPeriod: last.period }), created }
+  return { rule: await updateRecurring(rule.id, { active, lastPeriod: plan.lastPeriod }), created }
 }
 
 export async function saveBudget(category: RegularExpenseCategory, amount: number): Promise<Budget> {

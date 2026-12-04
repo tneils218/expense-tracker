@@ -28,7 +28,22 @@ export interface RecurringIncome extends BaseRecurring {
   source: RegularIncomeSource
 }
 
-export type Recurring = RecurringExpense | RecurringIncome
+/** Trả nợ hằng tháng: mỗi lần là một khoản chi 'debt' trỏ tới khoản nợ (mình nợ) */
+export interface RecurringDebtPayment extends BaseRecurring {
+  kind: 'expense'
+  category: 'debt'
+  debtId: string
+}
+
+/** Thu nợ hằng tháng: mỗi lần là một khoản thu 'debt' trỏ tới khoản cho vay */
+export interface RecurringDebtCollection extends BaseRecurring {
+  kind: 'income'
+  source: 'debt'
+  debtId: string
+}
+
+export type RecurringDebt = RecurringDebtPayment | RecurringDebtCollection
+export type Recurring = RecurringExpense | RecurringIncome | RecurringDebt
 
 /** Dữ liệu form: id, lastPeriod, active do hệ thống quản lý */
 export type RecurringInput = DistributiveOmit<Recurring, 'id' | 'lastPeriod' | 'active'>
@@ -37,4 +52,9 @@ export type RecurringInput = DistributiveOmit<Recurring, 'id' | 'lastPeriod' | '
 export interface Occurrence {
   period: string // yyyy-mm
   date: string // yyyy-mm-dd
+}
+
+/** Lần đến hạn kèm số tiền thật sẽ ghi (khoản trả nợ không vượt số còn lại) */
+export interface PlannedOccurrence extends Occurrence {
+  amount: number
 }

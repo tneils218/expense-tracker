@@ -3,7 +3,7 @@ import type { Budget } from '../types/budget'
 import type { BudgetRow, Database, DebtRow, GoalContributionRow, RecurringRow, SavingsGoalRow, TransactionRow } from '../types/database'
 import type { Debt, DebtInput } from '../types/debt'
 import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from '../types/goal'
-import type { Occurrence, Recurring, RecurringInput } from '../types/recurring'
+import type { PlannedOccurrence, Recurring, RecurringInput } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
 import { isBudget, isDebt, isGoalContribution, isRecurring, isSavingsGoal, isTransaction } from './validate'
 
@@ -98,6 +98,7 @@ export function rowToRecurring(row: RecurringRow): Recurring | null {
     active: row.active,
     ...optional('note', row.note),
     ...(row.kind === 'income' ? { source: row.source } : { category: row.category }),
+    ...(row.debt_id !== null ? { debtId: row.debt_id } : {}),
   }
   return isRecurring(candidate) ? candidate : null
 }
@@ -111,23 +112,27 @@ export function recurringToInsert(input: RecurringInput): RecurringInsert {
     start_month: input.startMonth,
     note: input.note ?? null,
   }
-  if (input.kind === 'income') return { ...base, source: input.source, category: null }
-  return { ...base, source: null, category: input.category }
+  if (input.kind === 'income') {
+    return { ...base, source: input.source, category: null, debt_id: input.source === 'debt' ? input.debtId : null }
+  }
+  return { ...base, source: null, category: input.category, debt_id: input.category === 'debt' ? input.debtId : null }
 }
 
 /** Một lần đến hạn của khoản định kỳ → dòng giao dịch (kèm recurring_id + period cho ràng buộc unique) */
-export function occurrenceToInsert(rule: Recurring, occ: Occurrence): TransactionInsert {
+export function occurrenceToInsert(rule: Recurring, occ: PlannedOccurrence): TransactionInsert {
   const base = {
     kind: rule.kind,
-    amount: rule.amount,
+    // Khoản trả nợ có thể nhỏ hơn số định kỳ ở lần cuối (không trả vượt số còn lại)
+    amount: occ.amount,
     date: occ.date,
     note: rule.name,
     recurring_id: rule.id,
     period: occ.period,
-    debt_id: null,
   }
-  if (rule.kind === 'income') return { ...base, source: rule.source, category: null }
-  return { ...base, source: null, category: rule.category }
+  if (rule.kind === 'income') {
+    return { ...base, source: rule.source, category: null, debt_id: rule.source === 'debt' ? rule.debtId : null }
+  }
+  return { ...base, source: null, category: rule.category, debt_id: rule.category === 'debt' ? rule.debtId : null }
 }
 
 /** Bỏ các dòng null (sai dạng) và báo ra console để dễ phát hiện. */

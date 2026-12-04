@@ -2,6 +2,9 @@
 // Phải cache: nếu mỗi lần render tạo promise mới, Suspense sẽ treo mãi.
 import { applyRecurring, fetchUserData, type UserData } from './api'
 import { todayISO } from './format'
+import { ruleRemaining } from './recurring'
+import type { Recurring } from '../types/recurring'
+import type { Transaction } from '../types/transaction'
 
 /** Dữ liệu đã tải + lỗi khi tạo giao dịch định kỳ (nếu có) để App báo cho người dùng */
 export interface LoadedData extends UserData {
@@ -31,22 +34,28 @@ export function invalidateUserData(userId: string): void {
 export async function syncRecurring(data: UserData, today: string): Promise<LoadedData> {
   const failed: string[] = []
   let reason = ''
-  const results = await Promise.all(
-    data.recurring.map((rule) =>
-      applyRecurring(rule, today).catch((e: unknown) => {
-        console.error('Không tạo được giao dịch định kỳ', rule.name, e)
-        failed.push(rule.name)
-        if (!reason && e instanceof Error) reason = e.message
-        return { rule, created: [] }
-      }),
-    ),
-  )
-  const created = results.flatMap((r) => r.created)
+  const rules: Recurring[] = []
+  const created: Transaction[] = []
+  // Tuần tự (không Promise.all): khoản trả nợ tính số còn lại từ cả các lần vừa tạo ở vòng trước,
+  // nên hai khoản định kỳ cùng trỏ một khoản nợ cũng không trả vượt.
+  for (const rule of data.recurring) {
+    const remaining = ruleRemaining(rule, data.debts, [...created, ...data.transactions], today)
+    try {
+      const result = await applyRecurring(rule, today, remaining)
+      rules.push(result.rule)
+      created.push(...result.created)
+    } catch (e) {
+      console.error('Không tạo được giao dịch định kỳ', rule.name, e)
+      failed.push(rule.name)
+      if (!reason && e instanceof Error) reason = e.message
+      rules.push(rule)
+    }
+  }
   return {
     ...data,
     // Trước đây chỉ ghi console → người dùng thấy số dư 0 mà không biết vì sao
     syncError: failed.length === 0 ? null : `Chưa tạo được giao dịch cho khoản định kỳ: ${failed.join(', ')}. ${reason}`.trim(),
-    recurring: results.map((r) => r.rule),
+    recurring: rules,
     // Giữ thứ tự mới nhất trước như khi tải từ server
     transactions: [...created, ...data.transactions].sort((a, b) => b.date.localeCompare(a.date)),
   }

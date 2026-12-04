@@ -208,6 +208,39 @@ describe('<App />', () => {
     expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
   })
 
+  it('định kỳ trả nợ: mỗi tháng tự trả, lần cuối chỉ trả phần còn lại, trả đủ thì tự dừng', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    await user.type(screen.getByLabelText('Nợ ai'), 'Nam')
+    await user.type(screen.getByLabelText('Số tiền nợ (VND)'), '5000000')
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản nợ' }))
+    await screen.findByRole('heading', { name: 'Nam' })
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.type(screen.getByLabelText('Tên khoản'), 'Trả Nam')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '2000000')
+    await user.click(screen.getByRole('radio', { name: 'Trả nợ' }))
+    await user.selectOptions(screen.getByLabelText('Khoản nợ cần trả'), screen.getByRole('option', { name: /^Nam \(còn 5\.000\.000/ }))
+    // Bắt đầu ngày 1 của 2 tháng trước → 3 lần: 2tr, 2tr, 1tr
+    const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), `01/${m}/${y}`)
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
+
+    expect(await screen.findByText('Đã trả xong, ngừng tự trả')).toBeInTheDocument()
+    expect(screen.getByText(/Trả nợ Nam, ngày 1 hằng tháng/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Nợ' }))
+    expect(await screen.findByText('Đã trả xong')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
+    expect(await screen.findAllByRole('button', { name: /^Sửa Trả nợ Nam −2\.000\.000/ })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /^Sửa Trả nợ Nam −1\.000\.000/ })).toHaveLength(1)
+  })
+
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
     fakeFailures.nextFetch = true
     const user = userEvent.setup()

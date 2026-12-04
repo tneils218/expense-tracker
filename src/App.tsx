@@ -25,7 +25,7 @@ import {
 } from './lib/api'
 import { isDebtLinked } from './lib/debt'
 import { todayISO } from './lib/format'
-import { resumedLastPeriod } from './lib/recurring'
+import { isRecurringDebt, resumedLastPeriod, ruleRemaining } from './lib/recurring'
 import { colorTransition, focusRing } from './lib/styles'
 import { invalidateUserData, loadUserData } from './lib/userDataResource'
 import { DashboardPage } from './pages/DashboardPage'
@@ -236,6 +236,8 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         setDebts((prev) => prev.filter((d) => d.id !== id))
         // DB xóa luôn các lần trả / thu của khoản này (on delete cascade) → làm y như vậy ở state.
         setTransactions((prev) => prev.filter((tx) => !(isDebtLinked(tx) && tx.debtId === id)))
+        // Khoản định kỳ trả / thu nợ của khoản này cũng bị xóa (recurring.debt_id on delete cascade)
+        setRecurring((prev) => prev.filter((r) => !(isRecurringDebt(r) && r.debtId === id)))
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -246,13 +248,15 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
   const addCreated = (created: readonly Transaction[]) => {
     if (created.length > 0) setTransactions((prev) => [...created, ...prev].sort((a, b) => b.date.localeCompare(a.date)))
   }
+  /** Số còn phải trả / thu nếu là khoản trả nợ định kỳ (để không trả vượt), null nếu là khoản thường */
+  const remainingOf = (rule: Recurring) => ruleRemaining(rule, debts, transactions, todayISO())
   const replaceRule = (rule: Recurring) => setRecurring((prev) => prev.map((r) => (r.id === rule.id ? rule : r)))
 
   const handleAddRecurring = async (input: RecurringInput) => {
     try {
       const rule = await insertRecurring(input)
       // Ghi ngay các tháng đã đến hạn. Lỗi ở bước này không mất khoản vừa lưu: lần mở app sau sẽ ghi bù.
-      const applied = await applyRecurring(rule, todayISO()).catch((e: unknown) => {
+      const applied = await applyRecurring(rule, todayISO(), remainingOf(rule)).catch((e: unknown) => {
         setError(`Đã lưu khoản định kỳ nhưng chưa tạo được giao dịch: ${errorMessage(e)}`)
         return { rule, created: [] }
       })
@@ -274,7 +278,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         active: !rule.active,
         lastPeriod: rule.active ? rule.lastPeriod : resumedLastPeriod(rule, today),
       })
-      const applied = updated.active ? await applyRecurring(updated, today) : { rule: updated, created: [] }
+      const applied = updated.active ? await applyRecurring(updated, today, remainingOf(updated)) : { rule: updated, created: [] }
       startTransition(() => {
         replaceRule(applied.rule)
         addCreated(applied.created)
@@ -288,7 +292,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     try {
       const updated = await editRecurring(id, input)
       // Dời tháng bắt đầu về trước → có thể phát sinh tháng đến hạn mới; lỗi ở đây để lần mở sau ghi bù
-      const applied = await applyRecurring(updated, todayISO()).catch((e: unknown) => {
+      const applied = await applyRecurring(updated, todayISO(), remainingOf(updated)).catch((e: unknown) => {
         setError(`Đã lưu thay đổi nhưng chưa tạo được giao dịch định kỳ: ${errorMessage(e)}`)
         return { rule: updated, created: [] }
       })
@@ -335,6 +339,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
           <DebtsPage
             debts={debts}
             transactions={transactions}
+            recurring={recurring}
             onAddDebt={handleAddDebt}
             onDeleteDebt={handleDeleteDebt}
             onEditDebt={handleUpdateDebt}
@@ -343,7 +348,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         )
       case 'recurring':
         return (
-          <RecurringPage rules={recurring} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
+          <RecurringPage rules={recurring} debts={debts} transactions={transactions} onAdd={handleAddRecurring} onToggle={handleToggleRecurring} onDelete={handleDeleteRecurring} onEdit={handleEditRecurring} />
         )
       case 'budgets':
         return <BudgetsPage budgets={budgets} transactions={transactions} onSave={handleSaveBudget} onRemove={handleRemoveBudget} />

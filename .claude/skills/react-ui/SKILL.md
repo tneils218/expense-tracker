@@ -51,7 +51,7 @@ Stack: React 19, React Compiler (babel), Vite, Tailwind v4 (`@import "tailwindcs
 ## Nợ hai chiều & tiết kiệm
 - Khoản nợ có `direction`: `owe` (mình nợ, trả bằng khoản chi `category: 'debt'`) / `lent` (cho vay, thu bằng khoản thu `source: 'debt'`). Kiểm tra bằng `isDebtLinked(tx)`, lọc bằng `debtsOf(debts, dir)`.
 - Chữ khác nhau theo chiều nằm trong `DEBT_COPY` (`src/lib/labels.ts`) — không rải `dir === 'lent' ? … : …` trong JSX.
-- Nguồn thu `'debt'` không cho chọn tay: chip dùng `REGULAR_INCOME_SOURCES`.
+- Nguồn thu `'debt'` không cho chọn tay trong form thu chi: chip dùng `REGULAR_INCOME_SOURCES`. Riêng form định kỳ có thêm chip "Trả nợ" / "Thu nợ" (khi đã có khoản nợ đúng chiều) kèm ô chọn khoản nợ; gọi `applyRecurring` luôn truyền `ruleRemaining(...)` để không trả vượt.
 - Mục tiêu tiết kiệm: góp/rút là `GoalContribution` (số âm = rút), không phải giao dịch → không ảnh hưởng số "còn lại" của tháng. Logic ở `src/lib/goals.ts`.
 
 ## Truy cập & chữ

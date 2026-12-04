@@ -7,6 +7,8 @@ import {
   resumedLastPeriod,
   scheduledDate,
   sortRecurring,
+  planOccurrences,
+  ruleRemaining,
   upcomingThisMonth,
 } from './recurring'
 
@@ -120,7 +122,7 @@ describe('parseRecurringForm', () => {
     expect(parseRecurringForm(form({ ...valid, amount: '0' }))).toBe('Số tiền phải lớn hơn 0')
     // DatePicker gửi '' khi ngày gõ sai
     expect(parseRecurringForm(form({ ...valid, startDate: '' }))).toMatch(/Ngày bắt đầu không hợp lệ/)
-    expect(parseRecurringForm(form({ ...valid, category: 'debt' }))).toBe('Chọn danh mục')
+    expect(parseRecurringForm(form({ ...valid, category: 'xyz' }))).toBe('Chọn danh mục')
   })
 })
 
@@ -137,5 +139,50 @@ describe('upcomingThisMonth', () => {
       ['b', '2026-12-10'],
       ['a', '2026-12-20'],
     ])
+  })
+})
+
+describe('khoản định kỳ trả nợ', () => {
+  const payRule = rule({ id: 'p1', name: 'Trả góp xe', category: 'debt', debtId: 'd1', amount: 2_000_000, dayOfMonth: 1 } as Partial<Recurring>)
+
+  it('ghi đúng số định kỳ mỗi tháng; lần cuối chỉ ghi số còn lại rồi báo đã đủ', () => {
+    // Từ 10/2026 tới 12/2026: 3 tháng đến hạn, còn nợ 5tr → 2tr, 2tr, 1tr
+    expect(planOccurrences(payRule, '2026-12-04', 5_000_000)).toEqual({
+      occurrences: [
+        { period: '2026-10', date: '2026-10-01', amount: 2_000_000 },
+        { period: '2026-11', date: '2026-11-01', amount: 2_000_000 },
+        { period: '2026-12', date: '2026-12-01', amount: 1_000_000 },
+      ],
+      lastPeriod: '2026-12',
+      settled: true,
+    })
+  })
+
+  it('còn nợ nhiều thì chưa dừng; đã trả đủ thì không ghi gì và báo dừng', () => {
+    expect(planOccurrences(payRule, '2026-12-04', 50_000_000)).toMatchObject({ settled: false })
+    expect(planOccurrences(payRule, '2026-12-04', 0)).toEqual({ occurrences: [], lastPeriod: '2026-12', settled: true })
+  })
+
+  it('khoản thường không giới hạn số tiền', () => {
+    // Ngày 5 hằng tháng, hôm nay 04/12 → 10 và 11 đã đến hạn
+    expect(planOccurrences(rule(), '2026-12-04', null).occurrences.map((o) => o.amount)).toEqual([5_000_000, 5_000_000])
+  })
+
+  it('ruleRemaining lấy số còn lại của khoản nợ; khoản nợ đã xóa → 0; khoản thường → null', () => {
+    const debts = [{ id: 'd1', direction: 'owe' as const, creditor: 'VPBank', amount: 10_000_000, startDate: '2026-09-01' }]
+    const txs = [{ id: 't', kind: 'expense' as const, category: 'debt' as const, debtId: 'd1', amount: 3_000_000, date: '2026-11-01' }]
+    expect(ruleRemaining(payRule, debts, txs, '2026-12-04')).toBe(7_000_000)
+    expect(ruleRemaining(payRule, [], txs, '2026-12-04')).toBe(0)
+    expect(ruleRemaining(rule(), debts, txs, '2026-12-04')).toBeNull()
+  })
+
+  it('form: "Trả nợ" bắt buộc chọn khoản nợ', () => {
+    const base = { kind: 'expense', name: 'Trả góp xe', amount: '2000000', startDate: '2026-12-01', category: 'debt' }
+    expect(parseRecurringForm(form(base))).toBe('Chọn khoản nợ cần trả')
+    expect(parseRecurringForm(form({ ...base, debtId: 'd1' }))).toMatchObject({ category: 'debt', debtId: 'd1' })
+    expect(parseRecurringForm(form({ kind: 'income', name: 'Hùng trả', amount: '500000', startDate: '2026-12-01', source: 'debt', debtId: 'l1' }))).toMatchObject({
+      source: 'debt',
+      debtId: 'l1',
+    })
   })
 })

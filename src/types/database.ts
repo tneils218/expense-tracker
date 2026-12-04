@@ -44,6 +44,7 @@ export type RecurringRow = {
   start_month: string
   last_period: string | null
   active: boolean
+  debt_id: string | null
   note: string | null
   created_at: string
 }

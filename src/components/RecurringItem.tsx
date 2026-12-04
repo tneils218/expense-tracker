@@ -4,6 +4,7 @@ import { formatDate, formatVND } from '../lib/format'
 import { recurringIcon } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
+import type { DebtOption } from '../lib/debt'
 import type { Recurring, RecurringInput } from '../types/recurring'
 import { EditDialog } from './EditDialog'
 import { RecurringForm } from './RecurringForm'
@@ -16,16 +17,24 @@ interface Props {
   onDelete: () => Promise<void>
   /** Lưu bản sửa; trả về thông báo lỗi hoặc null */
   onEdit: (input: RecurringInput) => Promise<string | null>
+  /** Tên khoản nợ nếu là khoản trả / thu nợ định kỳ */
+  debtName?: string | undefined
+  /** Khoản nợ đã trả / thu đủ → khoản định kỳ đã tự dừng */
+  settled?: boolean
+  /** Lựa chọn khoản nợ cho form sửa */
+  debtOptions?: readonly DebtOption[]
 }
 
 const iconButton = `grid size-8 shrink-0 place-items-center sm:size-9 rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 ${colorTransition} ${focusRing}`
 
 /** Một khoản định kỳ: icon, tên, lịch, số tiền có dấu, nút tạm dừng/tiếp tục và xóa. */
-export function RecurringItem({ rule, next, onToggle, onDelete, onEdit }: Props) {
+export function RecurringItem({ rule, next, onToggle, onDelete, onEdit, debtName, settled = false, debtOptions = [] }: Props) {
   const [isPending, startTransition] = useTransition()
   const [editing, setEditing] = useState(false)
   const isExpense = rule.kind === 'expense'
-  const group = isExpense ? CATEGORY_LABELS[rule.category] : SOURCE_LABELS[rule.source]
+  const baseGroup = isExpense ? CATEGORY_LABELS[rule.category] : SOURCE_LABELS[rule.source]
+  const group = debtName ? `${baseGroup} ${debtName}` : baseGroup
+  const status = next ? `Lần tới: ${formatDate(next)}` : settled ? (isExpense ? 'Đã trả xong, ngừng tự trả' : 'Đã thu đủ, ngừng tự thu') : 'Đang tạm dừng'
   const amountText = `${isExpense ? '−' : '+'}${formatVND(rule.amount)}`
   const amountColor = isExpense ? 'text-expense' : 'text-income'
 
@@ -49,7 +58,7 @@ export function RecurringItem({ rule, next, onToggle, onDelete, onEdit }: Props)
         <p className="text-sm text-gray-500">
           {group}, ngày {rule.dayOfMonth} hằng tháng
         </p>
-        <p className="text-sm text-gray-500">{next ? `Lần tới: ${formatDate(next)}` : 'Đang tạm dừng'}</p>
+        <p className="text-sm text-gray-500">{status}</p>
       </div>
       <span className={`hidden shrink-0 font-medium tabular-nums sm:block ${amountColor}`}>{amountText}</span>
       <button
@@ -87,6 +96,7 @@ export function RecurringItem({ rule, next, onToggle, onDelete, onEdit }: Props)
         <EditDialog title={`Sửa ${rule.name}`} onClose={() => setEditing(false)}>
           <RecurringForm
             initial={rule}
+            debts={debtOptions}
             onSubmit={async (input) => {
               const error = await onEdit(input)
               if (!error) startOutsideTransition(() => setEditing(false))

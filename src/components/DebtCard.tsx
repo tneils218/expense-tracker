@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Clock, Pencil, Trash2 } from 'lucide-react'
+import { CalendarClock, CircleAlert, CircleCheck, Clock, Pencil, Trash2 } from 'lucide-react'
 import { startTransition, useActionState, useState } from 'react'
 import { parsePaymentForm, type DebtProgress } from '../lib/debt'
 import { formatDate, formatVND, todayISO } from '../lib/format'
@@ -22,6 +22,8 @@ interface Props {
   onDelete: () => Promise<void>
   /** Lưu bản sửa khoản nợ; trả về thông báo lỗi hoặc null */
   onEdit: (input: DebtInput) => Promise<string | null>
+  /** Khoản định kỳ đang tự trả / thu cho khoản này */
+  autoPlans?: readonly { id: string; amount: number; dayOfMonth: number }[]
 }
 
 /** Huy hiệu trạng thái: luôn có icon + chữ, không chỉ dựa vào màu. */
@@ -52,7 +54,7 @@ function StatusBadge({ progress, doneLabel }: { progress: DebtProgress; doneLabe
   return null
 }
 
-export function DebtCard({ debt, progress, onPay, onDelete, onEdit }: Props) {
+export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = [] }: Props) {
   const [editing, setEditing] = useState(false)
   const copy = DEBT_COPY[debt.direction]
   const [state, payAction, isPending] = useActionState<PayState, FormData>(async (_prev, formData) => {
@@ -97,6 +99,14 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit }: Props) {
             )}
           </p>
           {debt.note && <p className="truncate text-sm text-gray-600">{debt.note}</p>}
+          {!progress.isPaidOff &&
+            autoPlans.map((plan) => (
+              <p key={plan.id} className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-600">
+                <CalendarClock size={14} aria-hidden="true" className="shrink-0 text-gray-400" />
+                {debt.direction === 'lent' ? 'Tự thu' : 'Tự trả'}{' '}
+                <span className="font-medium tabular-nums text-gray-900">{formatVND(plan.amount)}</span> ngày {plan.dayOfMonth} hằng tháng
+              </p>
+            ))}
         </div>
         <button
           type="button"

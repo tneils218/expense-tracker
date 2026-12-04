@@ -3,9 +3,11 @@ import { useOptimistic, useSyncExternalStore } from 'react'
 import { debtProgress, debtsOf, sortDebts, summarizeDebts } from '../lib/debt'
 import { formatVND, todayISO } from '../lib/format'
 import { navigate, subscribeUrl } from '../lib/history'
+import { isRecurringDebt } from '../lib/recurring'
 import { DEBT_COPY } from '../lib/labels'
 import { colorTransition, focusRing } from '../lib/styles'
 import { DEBT_DIRECTIONS, type Debt, type DebtDirection, type DebtInput } from '../types/debt'
+import type { Recurring } from '../types/recurring'
 import type { DebtLinkedInput, Transaction } from '../types/transaction'
 import { DebtCard } from '../components/DebtCard'
 import { DebtForm } from '../components/DebtForm'
@@ -13,6 +15,8 @@ import { DebtForm } from '../components/DebtForm'
 interface Props {
   debts: readonly Debt[]
   transactions: readonly Transaction[]
+  /** Khoản định kỳ — để hiện lịch tự trả / thu trên từng khoản nợ */
+  recurring: readonly Recurring[]
   onAddDebt: (input: DebtInput) => Promise<string | null>
   onDeleteDebt: (id: string) => Promise<void>
   onEditDebt: (id: string, input: DebtInput) => Promise<string | null>
@@ -35,7 +39,7 @@ function selectDirection(direction: DebtDirection) {
   navigate(`${window.location.pathname}${query ? `?${query}` : ''}`, { replace: true })
 }
 
-export function DebtsPage({ debts, transactions, onAddDebt, onDeleteDebt, onEditDebt, onPay }: Props) {
+export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteDebt, onEditDebt, onPay }: Props) {
   const direction = useSyncExternalStore(subscribeUrl, getDirection, () => 'owe' as const)
   const copy = DEBT_COPY[direction]
   const [optimisticDebts, removeOptimistic] = useOptimistic(debts, (state, id: string) =>
@@ -143,6 +147,7 @@ export function DebtsPage({ debts, transactions, onAddDebt, onDeleteDebt, onEdit
               <DebtCard
                 debt={debt}
                 progress={debtProgress(debt, transactions, today)}
+                autoPlans={recurring.filter((r) => r.active && isRecurringDebt(r) && r.debtId === debt.id)}
                 onPay={onPay}
                 onEdit={(input) => onEditDebt(debt.id, input)}
                 onDelete={async () => {
