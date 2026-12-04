@@ -1,26 +1,14 @@
-import { Lock, PiggyBank, Repeat, SlidersHorizontal } from 'lucide-react'
-import { startTransition, useState } from 'react'
+import { PiggyBank, Repeat } from 'lucide-react'
 import { effectiveAmount } from '../lib/adjust'
 import { formatDayHeading, formatVND } from '../lib/format'
 import { transactionLabel } from '../lib/labels'
 import { groupByDay, ledgerItemId } from '../lib/ledger'
-import { colorTransition, focusRing } from '../lib/styles'
 import type { GoalContribution } from '../types/goal'
-import type { Transaction, TransactionInput } from '../types/transaction'
-import { isDebtLinked } from '../lib/debt'
-import { AdjustForm } from './AdjustForm'
-import { EditDialog } from './EditDialog'
+import type { Transaction } from '../types/transaction'
 import { TransactionRow } from './TransactionRow'
 
 interface Props {
   transactions: readonly Transaction[]
-  /**
-   * Ghi dòng điều chỉnh (giao dịch không sửa / xóa được); trả về thông báo lỗi hoặc null.
-   * Dòng điều chỉnh là một giao dịch mới → App lưu như mọi giao dịch khác.
-   */
-  onAdjust: (input: TransactionInput) => Promise<string | null>
-  /** id khoản nợ → số còn lại, để lần trả / thu không bị điều chỉnh tăng quá số nợ */
-  debtRemaining?: ReadonlyMap<string, number>
   /** id khoản nợ → tên chủ nợ, để hiện "Trả nợ Ngân hàng ACB" */
   debtNames: ReadonlyMap<string, string>
   /** Chữ hiển thị khi danh sách rỗng — App quyết định vì chỉ App biết có đang lọc hay không */
@@ -29,18 +17,6 @@ interface Props {
   contributions?: readonly GoalContribution[]
   /** id mục tiêu → tên, để hiện "Góp vào Cưới vợ" */
   goalNames?: ReadonlyMap<string, string>
-}
-
-const rowButton = `grid size-8 place-items-center rounded-full text-gray-400 ${colorTransition} ${focusRing}`
-const SAVING_LOCK = 'Lịch sử tiết kiệm không sửa, không xóa được. Nhập sai thì Góp hoặc Rút phần chênh lệch ở trang Tiết kiệm.'
-
-/** Ô khóa: không phải nút (không có thao tác); lý do đọc được bằng chuột (title) và trình đọc màn hình. */
-function LockMark({ reason }: { reason: string }) {
-  return (
-    <span role="img" aria-label={`Không sửa, không xóa được: ${reason}`} title={reason} className="grid size-8 cursor-help place-items-center text-gray-300">
-      <Lock size={15} aria-hidden="true" />
-    </span>
-  )
 }
 
 /** Dòng góp / rút tiết kiệm: màu nhấn (không phải thu / chi), dấu theo ảnh hưởng tới số dư (góp −, rút +). */
@@ -66,21 +42,15 @@ function SavingRow({ contribution: c, goalName }: { contribution: GoalContributi
         <p className="truncate text-sm text-gray-500">{c.note ?? 'Tiết kiệm, không tính là chi tiêu'}</p>
       </div>
       <span className="shrink-0 font-medium tabular-nums text-accent">{amount}</span>
-      <LockMark reason={SAVING_LOCK} />
     </div>
   )
 }
 
-export function TransactionList({
-  transactions,
-  onAdjust,
-  debtRemaining = new Map(),
-  emptyMessage,
-  debtNames,
-  contributions = [],
-  goalNames = new Map(),
-}: Props) {
-  const [adjusting, setAdjusting] = useState<Transaction | null>(null)
+/**
+ * Sổ giao dịch: chỉ ghi nhận tiền vào / ra (thu, chi, trả / thu nợ, góp / rút tiết kiệm), không có thao tác
+ * sửa / xóa / điều chỉnh trên từng dòng — số liệu tiền phải nhất quán.
+ */
+export function TransactionList({ transactions, emptyMessage, debtNames, contributions = [], goalNames = new Map() }: Props) {
   const groups = groupByDay(transactions, contributions)
   const byId = new Map(transactions.map((tx) => [tx.id, tx]))
 
@@ -119,7 +89,7 @@ export function TransactionList({
                   )
                 }
                 const tx = item.tx
-                // Dòng điều chỉnh: hiện nhãn của giao dịch gốc, không điều chỉnh tiếp (luôn điều chỉnh giao dịch gốc)
+                // Dòng điều chỉnh (dữ liệu cũ, adjustsId): hiện nhãn của giao dịch gốc
                 if (tx.adjustsId !== undefined) {
                   const original = byId.get(tx.adjustsId)
                   const label = `Điều chỉnh ${transactionLabel(tx, debtNames)}`
@@ -129,7 +99,6 @@ export function TransactionList({
                         tx={tx}
                         label={label}
                         detail={tx.note ?? (original ? `Sửa lại giao dịch ${formatVND(original.amount)}` : undefined)}
-                        action={<span aria-hidden="true" className="size-8 shrink-0" />}
                       />
                     </li>
                   )
@@ -143,17 +112,6 @@ export function TransactionList({
                       tx={tx}
                       label={label}
                       detail={[tx.note, adjusted].filter(Boolean).join('. ') || undefined}
-                      action={
-                        <button
-                          type="button"
-                          onClick={() => setAdjusting(tx)}
-                          aria-label={`Điều chỉnh ${label} ${tx.kind === 'expense' ? '−' : '+'}${formatVND(tx.amount)} ngày ${tx.date}`}
-                          title="Điều chỉnh (giao dịch không sửa, không xóa được)"
-                          className={`${rowButton} shrink-0 hover:bg-gray-100 hover:text-gray-900`}
-                        >
-                          <SlidersHorizontal size={15} aria-hidden="true" />
-                        </button>
-                      }
                     />
                   </li>
                 )
@@ -163,22 +121,6 @@ export function TransactionList({
         )
       })}
 
-      {adjusting && (
-        <EditDialog title="Điều chỉnh giao dịch" onClose={() => setAdjusting(null)}>
-          <AdjustForm
-            original={adjusting}
-            label={transactionLabel(adjusting, debtNames)}
-            current={effectiveAmount(adjusting, transactions)}
-            maxIncrease={isDebtLinked(adjusting) && adjusting.debtId !== null ? (debtRemaining.get(adjusting.debtId) ?? null) : null}
-            onSubmit={async (input) => {
-              const error = await onAdjust(input)
-              // Cập nhật state sau await → bọc startTransition (vẫn trong action của form)
-              if (!error) startTransition(() => setAdjusting(null))
-              return error
-            }}
-          />
-        </EditDialog>
-      )}
     </div>
   )
 }

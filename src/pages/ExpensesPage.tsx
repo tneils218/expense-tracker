@@ -18,8 +18,6 @@ interface Props {
   recurring: readonly Recurring[]
   debtNames: ReadonlyMap<string, string>
   onAdd: (input: TransactionInput) => Promise<string | null>
-  /** id khoản nợ → số còn lại (giới hạn khi điều chỉnh tăng một lần trả / thu nợ) */
-  debtRemaining: ReadonlyMap<string, number>
   /** Lần góp / rút tiết kiệm: hiện trong danh sách, trừ vào số dư (không tính là chi) */
   contributions: readonly GoalContribution[]
   goalNames: ReadonlyMap<string, string>
@@ -30,7 +28,6 @@ export function ExpensesPage({
   recurring,
   debtNames,
   onAdd,
-  debtRemaining,
   contributions,
   goalNames,
 }: Props) {
@@ -71,8 +68,6 @@ export function ExpensesPage({
           transactions={filtered}
           contributions={filteredContributions}
           goalNames={goalNames}
-          onAdjust={onAdd}
-          debtRemaining={debtRemaining}
           emptyMessage={emptyMessage}
           debtNames={debtNames}
         />
