@@ -238,7 +238,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
         }
         // Còn lại sau mỗi lần: số gốc trừ tổng đã trả / thu (amount của trả nợ là số âm)
         running={{ label: lent ? 'Còn' : 'Còn nợ', value: (cumulative) => debt.amount - Math.abs(cumulative) }}
-        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không sửa được: lần ${lent ? 'thu' : 'trả'} tay ghi sai thì Điều chỉnh (một lần) hoặc xóa ở Chi tiêu, lần tự ${lent ? 'thu' : 'trả'} thì hoãn ở lịch phía trên hoặc trang Định kỳ.`}
+        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không sửa được: lần ${lent ? 'thu' : 'trả'} tay ghi sai thì Điều chỉnh (một lần) hoặc xóa ở Chi tiêu, lần tự ${lent ? 'thu' : 'trả'} thì điều chỉnh / hoãn ở đó hoặc ở lịch phía trên.`}
       />
 
       {editing && (

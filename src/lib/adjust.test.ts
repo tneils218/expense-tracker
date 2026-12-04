@@ -19,8 +19,10 @@ describe('dòng điều chỉnh', () => {
       adjustsId: 't2',
       note: 'Hoàn lại',
     })
-    expect(adjustmentLabel({ ...adj, amount: -1 }, payment)).toBe('Hoãn kỳ')
-    expect(adjustmentLabel({ ...adj, amount: 1 }, payment)).toBe('Bỏ hoãn kỳ')
+    expect(adjustmentLabel({ ...adj, amount: -4_000_000 }, payment)).toBe('Hoãn kỳ')
+    expect(adjustmentLabel({ ...adj, amount: 4_000_000 }, payment)).toBe('Bỏ hoãn kỳ')
+    // Điều chỉnh một phần số tiền của lần tự ghi
+    expect(adjustmentLabel({ ...adj, amount: -500_000 }, payment)).toBe('Điều chỉnh')
     expect(adjustmentLabel(adj, food)).toBe('Điều chỉnh')
   })
 
@@ -36,6 +38,9 @@ describe('dòng điều chỉnh', () => {
     expect(parseAdjustForm(form({ amount: '-1' }), 500_000)).toMatch(/Nhập số tiền đúng/)
     expect(parseAdjustForm(form({ amount: '500000' }), 500_000)).toMatch(/không cần điều chỉnh/)
     expect(parseAdjustForm(form({ amount: '7000000' }), 5_000_000, 1_000_000)).toMatch(/tối đa 1\.000\.000/)
+    // Lần góp: không giảm quá số dư mục tiêu
+    expect(parseAdjustForm(form({ amount: '500000' }), 2_000_000, null, 1_000_000)).toMatch(/giảm được tối đa 1\.000\.000/)
+    expect(parseAdjustForm(form({ amount: '1500000' }), 2_000_000, null, 1_000_000)).toEqual({ correct: 1_500_000 })
   })
 
   it('isAdjusted: đã có dòng điều chỉnh trỏ về giao dịch', () => {

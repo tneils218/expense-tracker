@@ -1,54 +1,65 @@
 import { PiggyBank, Repeat, SlidersHorizontal } from 'lucide-react'
-import { startTransition, useState } from 'react'
-import { adjustmentLabel, effectiveAmount, isAdjusted } from '../lib/adjust'
+import { startTransition, useState, type ReactNode } from 'react'
+import { adjustmentFor, adjustmentLabel, effectiveAmount, isAdjusted } from '../lib/adjust'
 import { isDebtLinked } from '../lib/debt'
-import { formatDayHeading, formatVND } from '../lib/format'
+import { formatDate, formatDayHeading, formatVND, todayISO } from '../lib/format'
 import { transactionLabel } from '../lib/labels'
 import { groupByDay, ledgerItemId } from '../lib/ledger'
-import { ROUTES } from '../lib/routes'
+import { isRecurringDebt, recordedSkip } from '../lib/recurring'
 import { colorTransition, focusRing } from '../lib/styles'
-import type { GoalContribution } from '../types/goal'
+import type { GoalContribution, GoalContributionInput } from '../types/goal'
+import type { Recurring, SkipAction } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
 import { AdjustForm } from './AdjustForm'
 import { EditDialog } from './EditDialog'
-import { Link } from './Link'
 import { TransactionRow } from './TransactionRow'
 
 interface Props {
+  /** Giao dịch hiển thị (đã lọc) */
   transactions: readonly Transaction[]
-  /**
-   * Ghi dòng điều chỉnh cho giao dịch nhập tay (giao dịch không sửa / xóa được); trả về thông báo lỗi hoặc null.
-   * Dòng điều chỉnh là một giao dịch mới → App lưu như mọi giao dịch khác.
-   */
+  /** Lần góp / rút tiết kiệm hiển thị (đã lọc), xen trong danh sách theo ngày */
+  contributions?: readonly GoalContribution[]
+  /** Toàn bộ giao dịch / lần góp (chưa lọc) — để tính số hiện tại, số dư mục tiêu, kỳ tự ghi gần nhất */
+  allTransactions?: readonly Transaction[]
+  allContributions?: readonly GoalContribution[]
+  /** Khoản định kỳ, để hoãn / bỏ hoãn kỳ tự ghi ngay trong sổ */
+  recurring?: readonly Recurring[]
+  /** Ghi dòng điều chỉnh giao dịch; trả về thông báo lỗi hoặc null */
   onAdjust: (input: TransactionInput) => Promise<string | null>
-  /** Xóa hẳn giao dịch nhập tay (nhập nhầm cả giao dịch); trả về thông báo lỗi hoặc null */
+  /** Xóa hẳn giao dịch nhập tay; trả về thông báo lỗi hoặc null */
   onDelete: (id: string) => Promise<string | null>
+  /** Hoãn / bỏ hoãn kỳ tự ghi của khoản định kỳ (lỗi App tự báo) */
+  onSkip?: (rule: Recurring, action: SkipAction) => Promise<void>
+  /** Ghi dòng điều chỉnh lần góp / rút; trả về thông báo lỗi hoặc null */
+  onAdjustContribution?: (input: GoalContributionInput) => Promise<string | null>
+  /** Xóa hẳn lần góp / rút nhập tay; trả về thông báo lỗi hoặc null */
+  onDeleteContribution?: (id: string) => Promise<string | null>
   /** id khoản nợ → số còn lại, để lần trả / thu không bị điều chỉnh tăng quá số nợ */
   debtRemaining?: ReadonlyMap<string, number>
   /** id khoản nợ → tên chủ nợ, để hiện "Trả nợ Ngân hàng ACB" */
   debtNames: ReadonlyMap<string, string>
   /** Chữ hiển thị khi danh sách rỗng — App quyết định vì chỉ App biết có đang lọc hay không */
   emptyMessage: string
-  /** Lần góp / rút tiết kiệm, hiện xen trong danh sách theo ngày */
-  contributions?: readonly GoalContribution[]
   /** id mục tiêu → tên, để hiện "Góp vào Cưới vợ" */
   goalNames?: ReadonlyMap<string, string>
 }
 
+type Adjusting = { type: 'tx'; id: string } | { type: 'saving'; id: string }
+
 const rowButton = `grid size-8 shrink-0 place-items-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-900 ${colorTransition} ${focusRing}`
 
-/** Dòng không thao tác tại đây: dẫn sang trang nơi xử lý (hoãn / bỏ hoãn ở Định kỳ, góp / rút ở Tiết kiệm) */
-function GoToLink({ href, name, hint }: { href: string; name: string; hint: string }) {
+/** Nút Điều chỉnh của một dòng gốc: mở hộp thoại sửa sai */
+function AdjustButton({ name, hint, onClick }: { name: string; hint: string; onClick: () => void }) {
   return (
-    <Link href={href} aria-label={name} title={hint} className={rowButton}>
+    <button type="button" onClick={onClick} aria-label={name} title={hint} className={rowButton}>
       <SlidersHorizontal size={15} aria-hidden="true" />
-    </Link>
+    </button>
   )
 }
 
-/** Dòng điều chỉnh của giao dịch nhập tay: không thao tác riêng (thao tác ở giao dịch gốc) */
+/** Dòng điều chỉnh: không thao tác riêng (thao tác ở dòng gốc) */
 function AdjustmentMark() {
-  const reason = 'Dòng điều chỉnh: thao tác ở giao dịch gốc'
+  const reason = 'Dòng điều chỉnh: thao tác ở dòng gốc'
   return (
     <span role="img" aria-label={reason} title={reason} className="grid size-8 shrink-0 cursor-help place-items-center text-gray-300">
       <SlidersHorizontal size={15} aria-hidden="true" />
@@ -57,10 +68,8 @@ function AdjustmentMark() {
 }
 
 /** Dòng góp / rút tiết kiệm: màu nhấn (không phải thu / chi), dấu theo ảnh hưởng tới số dư (góp −, rút +). */
-function SavingRow({ contribution: c, goalName }: { contribution: GoalContribution; goalName: string }) {
-  const deposit = c.amount > 0
-  const label = deposit ? `Góp vào ${goalName}` : `Rút từ ${goalName}`
-  const amount = `${deposit ? '−' : '+'}${formatVND(Math.abs(c.amount))}`
+function SavingRow({ contribution: c, label, detail, action }: { contribution: GoalContribution; label: string; detail: string; action: ReactNode }) {
+  const amount = `${c.amount > 0 ? '−' : '+'}${formatVND(Math.abs(c.amount))}`
   return (
     <div className="flex items-center gap-3 py-2.5">
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-accent/10 text-accent">
@@ -76,45 +85,55 @@ function SavingRow({ contribution: c, goalName }: { contribution: GoalContributi
             </span>
           )}
         </p>
-        <p className="truncate text-sm text-gray-500">{c.note ?? 'Tiết kiệm, không tính là chi tiêu'}</p>
+        {detail && <p className="truncate text-sm text-gray-500">{detail}</p>}
       </div>
-      <span className="shrink-0 font-medium tabular-nums text-accent">{amount}</span>
-      {/* Lần góp / rút không sửa được: tự góp → hoãn ở Định kỳ; góp tay sai → Góp / Rút phần chênh lệch ở Tiết kiệm */}
-      {c.recurringId ? (
-        <GoToLink
-          href={ROUTES.recurring}
-          name={`Xử lý ${label} ${amount} ở trang Định kỳ`}
-          hint="Tự góp từ khoản định kỳ: hoãn / bỏ hoãn ở trang Định kỳ"
-        />
-      ) : (
-        <GoToLink
-          href={ROUTES.savings}
-          name={`Xử lý ${label} ${amount} ở trang Tiết kiệm`}
-          hint="Lịch sử góp / rút không sửa được: nhập sai thì Góp hoặc Rút phần chênh lệch ở trang Tiết kiệm"
-        />
-      )}
+      <span className={`shrink-0 font-medium tabular-nums ${c.adjustsId ? 'text-gray-600' : 'text-accent'}`}>{amount}</span>
+      {action}
     </div>
   )
 }
 
+/** Dòng phụ của dòng gốc đã có dòng điều chỉnh */
+function adjustedNote(current: number, recurring: boolean): string {
+  return recurring && current === 0 ? 'Đã hoãn kỳ này, đã hoàn lại' : `Đã điều chỉnh còn ${formatVND(current)}`
+}
+
 /**
- * Sổ giao dịch: ghi nhận tiền vào / ra, không sửa / xóa dòng nào (số liệu tiền phải nhất quán).
- * - Giao dịch nhập tay: nút Điều chỉnh → điều chỉnh một lần (ghi dòng chênh lệch) hoặc xóa hẳn (nhập nhầm).
- * - Giao dịch khoản định kỳ tự ghi (và dòng hoãn / bỏ hoãn của nó): thao tác ở trang Định kỳ.
+ * Sổ giao dịch: ghi nhận tiền vào / ra, không sửa trực tiếp dòng nào (số liệu tiền phải nhất quán).
+ * Mọi dòng gốc có nút Điều chỉnh, mở hộp thoại ngay tại đây:
+ * - Nhập tay (giao dịch, lần góp / rút): điều chỉnh một lần (ghi dòng chênh lệch) hoặc xóa hẳn (nhập nhầm).
+ * - Tự ghi từ khoản định kỳ: điều chỉnh số tiền một lần; kỳ gần nhất còn hạn thì hoãn / bỏ hoãn được. Không xóa.
  */
 export function TransactionList({
   transactions,
+  contributions = [],
+  allTransactions = transactions,
+  allContributions = contributions,
+  recurring = [],
   onAdjust,
   onDelete,
+  onSkip = async () => {},
+  onAdjustContribution = async () => null,
+  onDeleteContribution = async () => null,
   debtRemaining = new Map(),
   emptyMessage,
   debtNames,
-  contributions = [],
   goalNames = new Map(),
 }: Props) {
-  const [adjusting, setAdjusting] = useState<Transaction | null>(null)
+  const [adjusting, setAdjusting] = useState<Adjusting | null>(null)
   const groups = groupByDay(transactions, contributions)
-  const byId = new Map(transactions.map((tx) => [tx.id, tx]))
+  const txById = new Map(allTransactions.map((tx) => [tx.id, tx]))
+  const savingById = new Map(allContributions.map((c) => [c.id, c]))
+  const goalName = (goalId: string) => goalNames.get(goalId) ?? 'mục tiêu'
+  const savingLabel = (c: GoalContribution) => (c.amount > 0 ? `Góp vào ${goalName(c.goalId)}` : `Rút từ ${goalName(c.goalId)}`)
+  /** Số dư hiện tại của mục tiêu (không âm) */
+  const goalBalance = (goalId: string) =>
+    Math.max(0, allContributions.reduce((sum, c) => (c.goalId === goalId ? sum + c.amount : sum), 0))
+  /** Thành công thì đóng hộp thoại (cập nhật state sau await → bọc startTransition) */
+  const closeOnSuccess = (error: string | null) => {
+    if (!error) startTransition(() => setAdjusting(null))
+    return error
+  }
 
   if (groups.length === 0) {
     return (
@@ -123,6 +142,105 @@ export function TransactionList({
       </p>
     )
   }
+
+  /** Hộp thoại cho một giao dịch gốc */
+  const txDialog = (tx: Transaction) => {
+    const label = transactionLabel(tx, debtNames)
+    const current = effectiveAmount(tx, allTransactions)
+    const maxIncrease = isDebtLinked(tx) && tx.debtId !== null ? (debtRemaining.get(tx.debtId) ?? null) : null
+    const writeAdjustment = async (correct: number, note?: string) => closeOnSuccess(await onAdjust(adjustmentFor(tx, correct - current, note)))
+    const common = {
+      subject: `${label}, ngày ${formatDate(tx.date)}`,
+      current,
+      maxIncrease,
+      maxDecrease: null,
+      canAdjust: !isAdjusted(tx, allTransactions),
+    }
+
+    if (tx.recurringId === undefined) {
+      const remove = async () => closeOnSuccess(await onDelete(tx.id))
+      return (
+        <AdjustForm
+          {...common}
+          zeroHint="app xóa hẳn giao dịch"
+          lockedText="Giao dịch này đã điều chỉnh một lần, không điều chỉnh lại được. Nhập nhầm cả giao dịch thì xóa hẳn (xóa luôn dòng điều chỉnh của nó)."
+          onAdjust={(correct, note) => (correct === 0 ? remove() : writeAdjustment(correct, note))}
+          onDelete={remove}
+        />
+      )
+    }
+
+    // Lần tự ghi: kỳ gần nhất còn hạn thì hoãn / bỏ hoãn được ngay tại đây
+    const rule = recurring.find((r) => r.id === tx.recurringId)
+    const remaining = rule && isRecurringDebt(rule) ? (debtRemaining.get(rule.debtId) ?? 0) : null
+    const skip = rule ? recordedSkip(rule, allTransactions, remaining, todayISO()) : null
+    const own = skip?.tx.id === tx.id ? skip : null
+    const runSkip = async (action: SkipAction) => {
+      if (rule) await onSkip(rule, action)
+      return closeOnSuccess(null)
+    }
+    const verb = tx.kind === 'income' ? 'nhận' : 'trả'
+    const amount = own ? formatVND(own.amount) : ''
+    const until = own ? formatDate(own.until) : ''
+    const extra =
+      own === null
+        ? null
+        : own.skipped
+          ? {
+              label: 'Bỏ hoãn kỳ này',
+              hint: `Kỳ này đã hoãn (đã hoàn lại ${amount}). Bỏ hoãn thì app ghi lại ${amount}; bỏ hoãn được tới trước ${until}.`,
+              run: () => runSkip('restore'),
+            }
+          : {
+              label: 'Hoãn kỳ này',
+              hint: `Thực tế chưa ${verb}? Hoãn kỳ này (được tới trước ${until}): app ghi một dòng hoàn lại ${amount}, lịch dời sang tháng sau.`,
+              run: () => runSkip('reverse'),
+            }
+    return (
+      <AdjustForm
+        {...common}
+        zeroHint={own && !own.skipped ? 'hoãn kỳ này' : 'kỳ này coi như không có'}
+        lockedText="Lần tự ghi này đã điều chỉnh hoặc đã hoãn, không điều chỉnh số tiền lại được. Lần tự ghi không xóa được."
+        onAdjust={(correct, note) => (correct === 0 && own && !own.skipped ? runSkip('reverse') : writeAdjustment(correct, note))}
+        extra={extra}
+      />
+    )
+  }
+
+  /** Hộp thoại cho một lần góp / rút gốc */
+  const savingDialog = (c: GoalContribution) => {
+    const deposit = c.amount > 0
+    const sign = deposit ? 1 : -1
+    const current = Math.abs(effectiveAmount(c, allContributions))
+    const balance = goalBalance(c.goalId)
+    const manual = c.recurringId === undefined
+    const writeAdjustment = async (correct: number, note?: string) =>
+      closeOnSuccess(
+        await onAdjustContribution({ goalId: c.goalId, amount: sign * (correct - current), date: c.date, adjustsId: c.id, ...(note ? { note } : {}) }),
+      )
+    const remove = async () =>
+      // Xóa lần góp mà số đó đã rút bớt → số dư mục tiêu âm
+      deposit && current > balance
+        ? `Không xóa được: số dư mục tiêu chỉ còn ${formatVND(balance)}, ít hơn lần góp này`
+        : closeOnSuccess(await onDeleteContribution(c.id))
+    return (
+      <AdjustForm
+        subject={`${savingLabel(c)}, ngày ${formatDate(c.date)}`}
+        current={current}
+        // Góp: giảm không quá số dư; rút: tăng không quá số dư (số dư mục tiêu không âm)
+        maxIncrease={deposit ? null : balance}
+        maxDecrease={deposit ? balance : null}
+        canAdjust={!isAdjusted(c, allContributions)}
+        zeroHint={manual ? 'app xóa hẳn lần này' : 'lần tự góp này coi như không có'}
+        lockedText={`Lần ${deposit ? 'góp' : 'rút'} này đã điều chỉnh một lần, không điều chỉnh lại được.${manual ? ' Nhập nhầm thì xóa hẳn.' : ''}`}
+        onAdjust={(correct, note) => (correct === 0 && manual ? remove() : writeAdjustment(correct, note))}
+        onDelete={manual ? remove : undefined}
+      />
+    )
+  }
+
+  const dialogTx = adjusting?.type === 'tx' ? txById.get(adjusting.id) : undefined
+  const dialogSaving = adjusting?.type === 'saving' ? savingById.get(adjusting.id) : undefined
 
   return (
     <div className="space-y-4">
@@ -144,47 +262,61 @@ export function TransactionList({
               {group.items.map((item) => {
                 if (item.type === 'saving') {
                   const c = item.contribution
+                  if (c.adjustsId !== undefined) {
+                    const original = savingById.get(c.adjustsId)
+                    return (
+                      <li key={ledgerItemId(item)}>
+                        <SavingRow
+                          contribution={c}
+                          label={`Điều chỉnh ${original ? savingLabel(original).replace(/^./, (ch) => ch.toLowerCase()) : 'lần góp'}`}
+                          detail={c.note ?? (original ? `Sửa lại lần ${original.amount > 0 ? 'góp' : 'rút'} ${formatVND(Math.abs(original.amount))}` : '')}
+                          action={<AdjustmentMark />}
+                        />
+                      </li>
+                    )
+                  }
+                  const label = savingLabel(c)
+                  const amountText = `${c.amount > 0 ? '−' : '+'}${formatVND(Math.abs(c.amount))}`
+                  const adjusted = isAdjusted(c, allContributions)
                   return (
                     <li key={ledgerItemId(item)}>
-                      <SavingRow contribution={c} goalName={goalNames.get(c.goalId) ?? 'mục tiêu'} />
+                      <SavingRow
+                        contribution={c}
+                        label={label}
+                        detail={[c.note ?? 'Tiết kiệm, không tính là chi tiêu', adjusted ? adjustedNote(Math.abs(effectiveAmount(c, allContributions)), false) : '']
+                          .filter(Boolean)
+                          .join('. ')}
+                        action={
+                          <AdjustButton
+                            name={`Điều chỉnh ${label} ${amountText} ngày ${c.date}`}
+                            hint={adjusted ? 'Đã điều chỉnh một lần' : 'Điều chỉnh'}
+                            onClick={() => setAdjusting({ type: 'saving', id: c.id })}
+                          />
+                        }
+                      />
                     </li>
                   )
                 }
                 const tx = item.tx
-                // Dòng điều chỉnh (adjustsId): hoãn / bỏ hoãn kỳ đã tự ghi, kèm nhãn của giao dịch gốc
+                // Dòng điều chỉnh (adjustsId): điều chỉnh / hoãn / bỏ hoãn, kèm nhãn của giao dịch gốc
                 if (tx.adjustsId !== undefined) {
-                  const original = byId.get(tx.adjustsId)
-                  const label = `${adjustmentLabel(tx, original)} ${transactionLabel(tx, debtNames)}`
+                  const original = txById.get(tx.adjustsId)
                   return (
                     <li key={ledgerItemId(item)}>
                       <TransactionRow
                         tx={tx}
-                        label={label}
+                        label={`${adjustmentLabel(tx, original)} ${transactionLabel(tx, debtNames)}`}
                         detail={tx.note ?? (original ? `Sửa lại giao dịch ${formatVND(original.amount)}` : undefined)}
-                        action={
-                          original?.recurringId ? (
-                            <GoToLink
-                              href={ROUTES.recurring}
-                              name={`Xử lý ${label} ở trang Định kỳ`}
-                              hint="Hoãn / bỏ hoãn kỳ tự ghi ở trang Định kỳ"
-                            />
-                          ) : (
-                            <AdjustmentMark />
-                          )
-                        }
+                        action={<AdjustmentMark />}
                       />
                     </li>
                   )
                 }
                 const label = transactionLabel(tx, debtNames)
                 const amountText = `${tx.kind === 'expense' ? '−' : '+'}${formatVND(tx.amount)}`
-                const current = effectiveAmount(tx, transactions)
-                const adjusted =
-                  current === tx.amount && !isAdjusted(tx, transactions)
-                    ? undefined
-                    : tx.recurringId && current === 0
-                      ? 'Đã hoãn kỳ này, đã hoàn lại'
-                      : `Đã điều chỉnh còn ${formatVND(current)}`
+                const adjusted = isAdjusted(tx, allTransactions)
+                  ? adjustedNote(effectiveAmount(tx, allTransactions), tx.recurringId !== undefined)
+                  : undefined
                 return (
                   <li key={ledgerItemId(item)}>
                     <TransactionRow
@@ -192,23 +324,11 @@ export function TransactionList({
                       label={label}
                       detail={[tx.note, adjusted].filter(Boolean).join('. ') || undefined}
                       action={
-                        tx.recurringId ? (
-                          <GoToLink
-                            href={ROUTES.recurring}
-                            name={`Xử lý ${label} ${amountText} ngày ${tx.date} ở trang Định kỳ`}
-                            hint="Tự ghi từ khoản định kỳ: hoãn / bỏ hoãn kỳ này ở trang Định kỳ"
-                          />
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setAdjusting(tx)}
-                            aria-label={`Điều chỉnh ${label} ${amountText} ngày ${tx.date}`}
-                            title={isAdjusted(tx, transactions) ? 'Đã điều chỉnh một lần: chỉ còn xóa' : 'Điều chỉnh hoặc xóa'}
-                            className={rowButton}
-                          >
-                            <SlidersHorizontal size={15} aria-hidden="true" />
-                          </button>
-                        )
+                        <AdjustButton
+                          name={`Điều chỉnh ${label} ${amountText} ngày ${tx.date}`}
+                          hint={tx.recurringId ? 'Điều chỉnh / hoãn kỳ tự ghi' : 'Điều chỉnh hoặc xóa'}
+                          onClick={() => setAdjusting({ type: 'tx', id: tx.id })}
+                        />
                       }
                     />
                   </li>
@@ -219,26 +339,9 @@ export function TransactionList({
         )
       })}
 
-      {adjusting && (
+      {(dialogTx || dialogSaving) && (
         <EditDialog title="Điều chỉnh giao dịch" onClose={() => setAdjusting(null)}>
-          <AdjustForm
-            original={adjusting}
-            label={transactionLabel(adjusting, debtNames)}
-            current={effectiveAmount(adjusting, transactions)}
-            maxIncrease={isDebtLinked(adjusting) && adjusting.debtId !== null ? (debtRemaining.get(adjusting.debtId) ?? null) : null}
-            canAdjust={!isAdjusted(adjusting, transactions)}
-            onSubmit={async (input) => {
-              const error = await onAdjust(input)
-              // Cập nhật state sau await → bọc startTransition (vẫn trong action của form)
-              if (!error) startTransition(() => setAdjusting(null))
-              return error
-            }}
-            onDelete={async () => {
-              const error = await onDelete(adjusting.id)
-              if (!error) startTransition(() => setAdjusting(null))
-              return error
-            }}
-          />
+          {dialogTx ? txDialog(dialogTx) : dialogSaving ? savingDialog(dialogSaving) : null}
         </EditDialog>
       )}
     </div>

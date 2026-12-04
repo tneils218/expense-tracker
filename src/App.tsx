@@ -8,6 +8,7 @@ import {
   deleteBudget,
   deleteGoal,
   deleteDebt,
+  deleteContribution,
   deleteRecurring,
   deleteTransaction,
   insertContribution,
@@ -207,6 +208,17 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
+  /** Xóa lần góp / rút nhập tay; DB xóa theo dòng điều chỉnh của nó → làm y như vậy ở state */
+  const handleDeleteContribution = async (id: string) => {
+    try {
+      await deleteContribution(id)
+      startTransition(() => setContributions((prev) => withoutOrphanAdjustments(prev.filter((c) => c.id !== id))))
+      return null
+    } catch (e) {
+      return errorMessage(e)
+    }
+  }
+
   const handleRemoveBudget = async (id: string) => {
     try {
       await deleteBudget(id)
@@ -385,7 +397,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         // DB xóa luôn các giao dịch / lần góp đã tạo từ khoản này (on delete cascade).
         // Dòng điều chỉnh xóa theo giao dịch gốc (adjusts_id on delete cascade)
         setTransactions((prev) => withoutOrphanAdjustments(prev.filter((tx) => tx.recurringId !== id)))
-        setContributions((prev) => prev.filter((c) => c.recurringId !== id))
+        setContributions((prev) => withoutOrphanAdjustments(prev.filter((c) => c.recurringId !== id)))
       })
     } catch (e) {
       setError(errorMessage(e))
@@ -404,6 +416,9 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             debtNames={debtNames}
             onAdd={handleAdd}
             onDelete={handleDeleteTransaction}
+            onSkip={handleSkipRecurring}
+            onAdjustContribution={handleContribute}
+            onDeleteContribution={handleDeleteContribution}
             debtRemaining={new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))}
             contributions={contributions}
             goalNames={goalNames}

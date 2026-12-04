@@ -369,6 +369,11 @@ describe('hoãn kỳ đã tự ghi', () => {
     expect(recordedSkip({ ...debtRule, category: 'housing' } as Recurring, txs, null, '2026-12-26')?.skipped).toBe(true)
   })
 
+  it('kỳ đã điều chỉnh số tiền thì không hoãn nữa', () => {
+    const partial = { ...adjustmentFor(dec, -500_000), id: 'p12' } as Transaction
+    expect(recordedSkip(debtRule, [nov, dec, partial], 8_000_000, '2026-12-26')).toBeNull()
+  })
+
   it('dải lịch: kỳ đã hoàn lại hiện là hoãn, lương cùng ngày không ảnh hưởng', () => {
     const t = planTimeline(debtRule, 12_000_000, settledTransactions([nov, dec, reversal, salary]), '2026-12-26')
     expect(t.items.map((i) => `${i.period}:${i.state}`)).toEqual(['2026-11:done', '2026-12:skipped', '2027-01:next', '2027-02:planned', '2027-03:final'])

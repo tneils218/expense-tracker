@@ -160,16 +160,25 @@ export function rowToContribution(row: GoalContributionRow): GoalContribution | 
     date: row.date,
     ...optional('note', row.note),
     ...optional('recurringId', row.recurring_id),
+    ...optional('adjustsId', row.adjusts_id),
   }
   return isGoalContribution(candidate) ? candidate : null
 }
 
 /** Lần góp tay: không có recurring_id / period */
 export function contributionToInsert(input: GoalContributionInput): GoalContributionInsert {
-  return { goal_id: input.goalId, amount: input.amount, date: input.date, note: input.note ?? null, recurring_id: null, period: null }
+  return {
+    goal_id: input.goalId,
+    amount: input.amount,
+    date: input.date,
+    note: input.note ?? null,
+    recurring_id: null,
+    period: null,
+    adjusts_id: input.adjustsId ?? null,
+  }
 }
 
 /** Một lần đến hạn của khoản định kỳ tiết kiệm → lần góp (kèm recurring_id + period chống góp trùng) */
 export function occurrenceToContribution(rule: RecurringSaving, occ: PlannedOccurrence): GoalContributionInsert {
-  return { goal_id: rule.goalId, amount: occ.amount, date: occ.date, note: rule.name, recurring_id: rule.id, period: occ.period }
+  return { goal_id: rule.goalId, amount: occ.amount, date: occ.date, note: rule.name, recurring_id: rule.id, period: occ.period, adjusts_id: null }
 }

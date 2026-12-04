@@ -238,6 +238,13 @@ export async function deleteGoal(id: string): Promise<void> {
   if (error) fail('Xóa mục tiêu', error)
 }
 
+/** Xóa lần góp / rút nhập tay; dòng điều chỉnh của nó xóa theo. Lần tự góp và dòng điều chỉnh không xóa được (RLS). */
+export async function deleteContribution(id: string): Promise<void> {
+  const { data, error } = await supabase.from('goal_contributions').delete().eq('id', id).select('id')
+  if (error) fail('Xóa lần góp', error)
+  if (data.length === 0) throw new Error('Không xóa được: lần tự góp của khoản định kỳ thì hoãn ở trang Định kỳ.')
+}
+
 export async function insertContribution(input: GoalContributionInput): Promise<GoalContribution> {
   const { data, error } = await supabase.from('goal_contributions').insert(contributionToInsert(input)).select().single()
   if (error) fail(input.amount > 0 ? 'Lưu lần góp' : 'Lưu lần rút', error)

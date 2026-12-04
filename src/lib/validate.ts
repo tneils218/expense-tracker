@@ -153,9 +153,10 @@ export function isSavingsGoal(v: unknown): v is SavingsGoal {
 
 export function isGoalContribution(v: unknown): v is GoalContribution {
   if (!isRecord(v)) return false
-  const { id, goalId, amount, date, note, recurringId } = v
+  const { id, goalId, amount, date, note, recurringId, adjustsId } = v
   return (
     (recurringId === undefined || (typeof recurringId === 'string' && recurringId !== '')) &&
+    (adjustsId === undefined || (typeof adjustsId === 'string' && adjustsId !== '')) &&
     typeof id === 'string' &&
     typeof goalId === 'string' &&
     goalId !== '' &&

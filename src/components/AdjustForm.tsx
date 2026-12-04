@@ -1,56 +1,70 @@
 import { useActionState, useId } from 'react'
-import { adjustmentFor, parseAdjustForm } from '../lib/adjust'
-import { formatDate, formatVND } from '../lib/format'
+import { parseAdjustForm } from '../lib/adjust'
+import { formatVND } from '../lib/format'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
-import type { Transaction, TransactionInput } from '../types/transaction'
 import { AmountInput } from './AmountInput'
 
 type FormState = { status: 'idle' } | { status: 'error'; message: string; amount: string; note: string }
 
-interface Props {
-  original: Transaction
-  /** Tên hiển thị của giao dịch ("Ăn uống", "Trả nợ Nam") */
+/** Thao tác phụ trong hộp thoại (hoãn / bỏ hoãn kỳ tự ghi) */
+interface AdjustExtra {
   label: string
-  /** Số hiện tại (gốc + dòng điều chỉnh nếu có) */
+  /** Giải thích ngắn hiện dưới nút */
+  hint: string
+  run: () => Promise<string | null>
+}
+
+interface Props {
+  /** Dòng đang sửa sai: "Ăn uống, ngày 04/12/2026" */
+  subject: string
+  /** Số hiện tại (gốc + dòng điều chỉnh nếu có), luôn ≥ 0 */
   current: number
-  /** Lần trả / thu nợ: tăng tối đa bao nhiêu (số nợ còn lại); null = không giới hạn */
+  /** Tăng tối đa (số nợ còn lại, số dư mục tiêu khi rút); null = không giới hạn */
   maxIncrease: number | null
-  /** false = đã điều chỉnh một lần, không điều chỉnh lại được (chỉ còn xóa) */
+  /** Giảm tối đa (số dư mục tiêu khi góp); null = không giới hạn */
+  maxDecrease: number | null
+  /** false = đã điều chỉnh một lần, không điều chỉnh lại được */
   canAdjust: boolean
-  /** Ghi dòng điều chỉnh; trả về thông báo lỗi hoặc null */
-  onSubmit: (input: TransactionInput) => Promise<string | null>
-  /** Xóa hẳn giao dịch (nhập nhầm cả giao dịch); trả về thông báo lỗi hoặc null */
-  onDelete: () => Promise<string | null>
+  /** Nhập 0 nghĩa là gì ("app xóa hẳn giao dịch", "hoãn kỳ này") — hiện trong gợi ý */
+  zeroHint: string
+  /** Lý do không điều chỉnh được nữa / còn làm được gì — hiện khi canAdjust = false */
+  lockedText: string
+  /** Ghi điều chỉnh về số đúng (0 = xóa / hoãn tùy loại, nơi gọi quyết định); trả về thông báo lỗi hoặc null */
+  onAdjust: (correct: number, note?: string) => Promise<string | null>
+  /** Có = xóa được (giao dịch / lần góp nhập tay) */
+  onDelete?: (() => Promise<string | null>) | undefined
+  /** Có = thao tác phụ (hoãn / bỏ hoãn kỳ tự ghi) */
+  extra?: AdjustExtra | null | undefined
 }
 
 /**
- * Sửa sai một giao dịch nhập tay:
- * - Điều chỉnh (một lần): nhập số đúng, app ghi thêm một dòng chênh lệch, giao dịch gốc giữ nguyên.
- * - Xóa: nhập nhầm cả giao dịch. Nhập số đúng = 0 cũng là xóa (không để lại dòng "còn 0 ₫").
+ * Sửa sai một dòng trong sổ (không sửa trực tiếp): điều chỉnh một lần (ghi dòng chênh lệch),
+ * xóa hẳn (dòng nhập tay), hoặc hoãn / bỏ hoãn (lần tự ghi của khoản định kỳ).
  */
-export function AdjustForm({ original, label, current, maxIncrease, canAdjust, onSubmit, onDelete }: Props) {
+export function AdjustForm({ subject, current, maxIncrease, maxDecrease, canAdjust, zeroHint, lockedText, onAdjust, onDelete, extra }: Props) {
   const amountId = useId()
   const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
     const fail = (message: string): FormState => ({ status: 'error', message, amount: formText(formData, 'amount'), note: formText(formData, 'note') })
-    if (formText(formData, 'intent') === 'delete') {
-      const error = await onDelete()
-      return error ? fail(error) : { status: 'idle' }
+    const intent = formText(formData, 'intent')
+    let error: string | null
+    if (intent === 'delete' && onDelete) error = await onDelete()
+    else if (intent === 'extra' && extra) error = await extra.run()
+    else {
+      const values = parseAdjustForm(formData, current, maxIncrease, maxDecrease)
+      if (typeof values === 'string') return fail(values)
+      error = await onAdjust(values.correct, values.note)
     }
-    const values = parseAdjustForm(formData, current, maxIncrease)
-    if (typeof values === 'string') return fail(values)
-    const error = values.correct === 0 ? await onDelete() : await onSubmit(adjustmentFor(original, values.correct - current, values.note))
     return error ? fail(error) : { status: 'idle' }
   }, { status: 'idle' })
   const error = state.status === 'error' ? state : null
+  const secondary = `rounded border px-4 py-2 font-medium disabled:opacity-50 ${colorTransition} ${focusRing}`
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg bg-gray-50 p-3 text-sm">
         <dt className="text-gray-500">Giao dịch</dt>
-        <dd className="font-medium">
-          {label}, ngày {formatDate(original.date)}
-        </dd>
+        <dd className="font-medium">{subject}</dd>
         <dt className="text-gray-500">{canAdjust ? 'Số hiện tại' : 'Số sau điều chỉnh'}</dt>
         <dd className="font-medium tabular-nums">{formatVND(current)}</dd>
       </dl>
@@ -71,8 +85,8 @@ export function AdjustForm({ original, label, current, maxIncrease, canAdjust, o
               className={fieldClass}
             />
             <p id={`${amountId}-hint`} className="mt-1 text-xs text-gray-500">
-              App ghi thêm một dòng điều chỉnh bằng phần chênh lệch, giao dịch gốc giữ nguyên. Mỗi giao dịch chỉ điều chỉnh
-              được một lần. Nhập 0 nếu giao dịch này không có thật: app xóa hẳn giao dịch.
+              App ghi thêm một dòng điều chỉnh bằng phần chênh lệch, dòng gốc giữ nguyên. Mỗi dòng chỉ điều chỉnh được một
+              lần. Nhập 0: {zeroHint}.
             </p>
           </div>
 
@@ -82,11 +96,10 @@ export function AdjustForm({ original, label, current, maxIncrease, canAdjust, o
           </label>
         </>
       ) : (
-        <p className="text-sm text-gray-600">
-          Giao dịch này đã điều chỉnh một lần, không điều chỉnh lại được. Nhập nhầm cả giao dịch thì xóa hẳn (xóa luôn dòng
-          điều chỉnh của nó).
-        </p>
+        <p className="text-sm text-gray-600">{lockedText}</p>
       )}
+
+      {extra && <p className="text-sm text-gray-600">{extra.hint}</p>}
 
       {error && (
         <p role="alert" className="text-sm text-expense">
@@ -94,7 +107,8 @@ export function AdjustForm({ original, label, current, maxIncrease, canAdjust, o
         </p>
       )}
 
-      <div className="flex flex-col gap-2 sm:flex-row-reverse sm:justify-start">
+      {/* Nút đầu tiên trong DOM là nút mặc định khi nhấn Enter → Ghi điều chỉnh; hiển thị đảo lại trên màn rộng */}
+      <div className="flex flex-col gap-2 sm:flex-row-reverse sm:flex-wrap sm:justify-start">
         {canAdjust && (
           <button
             type="submit"
@@ -106,15 +120,16 @@ export function AdjustForm({ original, label, current, maxIncrease, canAdjust, o
             {isPending ? 'Đang lưu…' : 'Ghi điều chỉnh'}
           </button>
         )}
-        <button
-          type="submit"
-          name="intent"
-          value="delete"
-          disabled={isPending}
-          className={`rounded border border-expense/40 px-4 py-2 font-medium text-expense hover:bg-expense/10 disabled:opacity-50 ${colorTransition} ${focusRing}`}
-        >
-          Xóa giao dịch
-        </button>
+        {extra && (
+          <button type="submit" name="intent" value="extra" disabled={isPending} className={`${secondary} border-accent text-accent hover:bg-accent/10`}>
+            {extra.label}
+          </button>
+        )}
+        {onDelete && (
+          <button type="submit" name="intent" value="delete" disabled={isPending} className={`${secondary} border-expense/40 text-expense hover:bg-expense/10`}>
+            Xóa giao dịch
+          </button>
+        )}
       </div>
     </form>
   )

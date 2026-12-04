@@ -79,6 +79,7 @@ export type GoalContributionRow = {
   note: string | null
   recurring_id: string | null
   period: string | null
+  adjusts_id: string | null
   created_at: string
 }
 

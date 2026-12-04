@@ -9,8 +9,8 @@ import { monthLabel } from '../lib/dashboard'
 import { toMonthKey, todayISO } from '../lib/format'
 import { upcomingThisMonth } from '../lib/recurring'
 import { summarize } from '../lib/summary'
-import type { GoalContribution } from '../types/goal'
-import type { Recurring } from '../types/recurring'
+import type { GoalContribution, GoalContributionInput } from '../types/goal'
+import type { Recurring, SkipAction } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
 
 interface Props {
@@ -25,6 +25,12 @@ interface Props {
   /** Lần góp / rút tiết kiệm: hiện trong danh sách, trừ vào số dư (không tính là chi) */
   contributions: readonly GoalContribution[]
   goalNames: ReadonlyMap<string, string>
+  /** Hoãn / bỏ hoãn kỳ tự ghi ngay trong sổ */
+  onSkip: (rule: Recurring, action: SkipAction) => Promise<void>
+  /** Ghi dòng điều chỉnh lần góp / rút; trả về thông báo lỗi hoặc null */
+  onAdjustContribution: (input: GoalContributionInput) => Promise<string | null>
+  /** Xóa lần góp / rút nhập tay; trả về thông báo lỗi hoặc null */
+  onDeleteContribution: (id: string) => Promise<string | null>
 }
 
 export function ExpensesPage({
@@ -36,6 +42,9 @@ export function ExpensesPage({
   debtRemaining,
   contributions,
   goalNames,
+  onSkip,
+  onAdjustContribution,
+  onDeleteContribution,
 }: Props) {
   // Bộ lọc chỉ thuộc trang này → hook đặt ở đây, không cần đưa lên App.
   const [filters, setFilters] = useUrlFilters()
@@ -74,8 +83,14 @@ export function ExpensesPage({
           transactions={filtered}
           contributions={filteredContributions}
           goalNames={goalNames}
+          allTransactions={transactions}
+          allContributions={contributions}
+          recurring={recurring}
           onAdjust={onAdd}
           onDelete={onDelete}
+          onSkip={onSkip}
+          onAdjustContribution={onAdjustContribution}
+          onDeleteContribution={onDeleteContribution}
           debtRemaining={debtRemaining}
           emptyMessage={emptyMessage}
           debtNames={debtNames}

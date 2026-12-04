@@ -341,6 +341,9 @@ export function recordedSkip(rule: Recurring, transactions: readonly Transaction
   if (latest === undefined) return null
   const until = scheduledDate(addMonths(toMonthKey(latest.date), 1), rule.dayOfMonth)
   if (today >= until) return null
+  // Kỳ đã điều chỉnh số tiền (dòng khác ±cả lần ghi) → không hoãn nữa, để bỏ hoãn luôn ghi lại đúng số
+  const original = latest
+  if (transactions.some((tx) => tx.adjustsId === original.id && Math.abs(tx.amount) !== original.amount)) return null
   const current = effectiveAmount(latest, transactions)
   if (current > 0) return { tx: latest, amount: current, skipped: false, until }
   if (remaining !== null && remaining < latest.amount) return null

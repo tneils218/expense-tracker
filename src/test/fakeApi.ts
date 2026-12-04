@@ -127,7 +127,7 @@ export async function deleteRecurring(id: string): Promise<void> {
   data.recurring = data.recurring.filter((r) => r.id !== id)
   // on delete cascade
   data.transactions = withoutOrphanAdjustments(data.transactions.filter((t) => t.recurringId !== id))
-  data.contributions = data.contributions.filter((c) => c.recurringId !== id)
+  data.contributions = withoutOrphanAdjustments(data.contributions.filter((c) => c.recurringId !== id))
 }
 
 export async function applyRecurring(rule: Recurring, today: string, remaining: number | null): Promise<AppliedRecurring> {
@@ -207,9 +207,24 @@ export async function deleteGoal(id: string): Promise<void> {
 
 export async function insertContribution(input: GoalContributionInput): Promise<GoalContribution> {
   await network()
+  // Giống trigger check_contribution_adjustment: mỗi lần góp chỉ điều chỉnh một lần
+  if (input.adjustsId !== undefined && mine().contributions.some((c) => c.adjustsId === input.adjustsId)) {
+    throw new Error('Lưu lần góp thất bại: lần góp này đã điều chỉnh, không điều chỉnh lại được.')
+  }
   const contribution = { ...input, id: crypto.randomUUID() }
   mine().contributions.unshift(contribution)
   return contribution
+}
+
+export async function deleteContribution(id: string): Promise<void> {
+  await network()
+  const data = mine()
+  // Giống policy RLS: chỉ xóa lần góp gốc nhập tay; dòng điều chỉnh xóa theo
+  const c = data.contributions.find((x) => x.id === id)
+  if (!c || c.recurringId !== undefined || c.adjustsId !== undefined) {
+    throw new Error('Không xóa được: lần tự góp của khoản định kỳ thì hoãn ở trang Định kỳ.')
+  }
+  data.contributions = withoutOrphanAdjustments(data.contributions.filter((x) => x.id !== id))
 }
 
 export function resetFakeApi(): void {
