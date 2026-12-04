@@ -27,7 +27,7 @@ React 19 + React Compiler · Vite · TypeScript strict (`noUncheckedIndexedAcces
 - [x] **13. Sửa dữ liệu** — nút bút chì trên giao dịch, khoản nợ, khoản định kỳ mở hộp thoại (`EditDialog`, dùng lại form thêm mới với `initial`).
 - [x] **14. Ngân sách** (`/ngan-sach`) — hạn mức chi mỗi tháng theo danh mục, cảnh báo sắp hết (≥ 80%) / vượt; hiện cả ở card "Chi theo danh mục" trên Tổng quan (`src/lib/budget.ts`).
 - [x] **15. Người khác nợ mình** — trang Nợ có hai tab (`?loai=cho-vay`); khoản cho vay được thu bằng khoản thu nguồn "Thu nợ" (`debts.direction`, `src/lib/debt.ts`).
-- [x] **16. Mục tiêu tiết kiệm** (`/tiet-kiem`) — đặt số cần có và hạn, góp / rút, gợi ý số cần để dành mỗi tháng; tiền để dành không tính là chi tiêu (`src/lib/goals.ts`).
+- [x] **16. Mục tiêu tiết kiệm** (`/tiet-kiem`) — đặt số cần có và hạn, góp / rút, gợi ý số cần để dành mỗi tháng; tiền để dành không tính là chi tiêu nhưng trừ vào **Số dư** (trang Chi tiêu) và **Còn lại trong tháng** (Tổng quan); các lần góp / rút hiện trong danh sách giao dịch, lọc riêng bằng "Tiết kiệm" (`src/lib/goals.ts`, `summarize` trong `src/lib/summary.ts`).
 
 ## Backend: Supabase
 - **Đăng nhập:** Supabase Auth (email + mật khẩu). Phiên đọc qua `useSyncExternalStore` (`src/lib/authStore.ts`); component chỉ biết interface `Auth` (`src/hooks/useAuth.ts`).

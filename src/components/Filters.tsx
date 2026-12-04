@@ -55,6 +55,9 @@ export function Filters({ value, months, onChange }: Props) {
             </option>
           ))}
         </optgroup>
+        <optgroup label="Để dành">
+          <option value="saving">Tiết kiệm</option>
+        </optgroup>
       </select>
 
       {(value.month || value.category) && (

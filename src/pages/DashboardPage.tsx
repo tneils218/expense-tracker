@@ -1,3 +1,4 @@
+import type { GoalContribution } from '../types/goal'
 import type { ReactNode } from 'react'
 import { CashflowChart } from '../components/charts/CashflowChart'
 import { SpendingTrendChart } from '../components/charts/SpendingTrendChart'
@@ -26,6 +27,8 @@ import type { ExpenseCategory, Transaction } from '../types/transaction'
 
 interface Props {
   transactions: readonly Transaction[]
+  /** Lần góp / rút tiết kiệm: trừ vào "Còn lại trong tháng" */
+  contributions: readonly GoalContribution[]
   debts: readonly Debt[]
   debtNames: ReadonlyMap<string, string>
   budgets: readonly Budget[]
@@ -57,13 +60,13 @@ function Panel({ id, title, note, action, children }: {
   )
 }
 
-export function DashboardPage({ transactions, debts, debtNames, budgets }: Props) {
+export function DashboardPage({ transactions, contributions, debts, debtNames, budgets }: Props) {
   const today = todayISO()
   const month = toMonthKey(today)
   const monthNumber = Number(month.slice(5))
   const dayOfMonth = Number(today.slice(8, 10))
 
-  const budget = monthBudget(transactions, today)
+  const budget = monthBudget(transactions, today, contributions)
   const current = cumulativeExpense(transactions, month, dayOfMonth)
   const previous = cumulativeExpense(transactions, addMonths(month, -1))
   const spentSoFar = current.at(-1) ?? 0

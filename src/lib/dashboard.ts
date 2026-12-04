@@ -1,3 +1,4 @@
+import type { GoalContribution } from '../types/goal'
 import type { ExpenseCategory, Transaction } from '../types/transaction'
 import { todayISO, toMonthKey } from './format'
 
@@ -82,6 +83,9 @@ export function cumulativeExpense(transactions: readonly Transaction[], month: s
 export interface MonthBudget {
   income: number
   expense: number
+  /** Để dành vào mục tiêu trong tháng (góp − rút) */
+  saved: number
+  /** Thu − chi − để dành */
   remaining: number
   /** Tỷ lệ đã chi trên thu, 0–100 (cắt ở 100); null khi chưa có thu */
   spentPercent: number | null
@@ -91,7 +95,11 @@ export interface MonthBudget {
   dailyAllowance: number | null
 }
 
-export function monthBudget(transactions: readonly Transaction[], today: string = todayISO()): MonthBudget {
+export function monthBudget(
+  transactions: readonly Transaction[],
+  today: string = todayISO(),
+  contributions: readonly GoalContribution[] = [],
+): MonthBudget {
   const month = toMonthKey(today)
   let income = 0
   let expense = 0
@@ -100,11 +108,13 @@ export function monthBudget(transactions: readonly Transaction[], today: string 
     if (tx.kind === 'income') income += tx.amount
     else expense += tx.amount
   }
-  const remaining = income - expense
+  const saved = contributions.reduce((sum, c) => (toMonthKey(c.date) === month ? sum + c.amount : sum), 0)
+  const remaining = income - expense - saved
   const daysLeft = daysInMonth(month) - Number(today.slice(8, 10)) + 1
   return {
     income,
     expense,
+    saved,
     remaining,
     spentPercent: income > 0 ? Math.min(100, Math.round((expense / income) * 100)) : null,
     daysLeft,

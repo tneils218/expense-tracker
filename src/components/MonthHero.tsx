@@ -12,7 +12,7 @@ interface Props {
 
 /** Câu hỏi chính khi mở app: tháng này còn bao nhiêu, và mỗi ngày còn chi được bao nhiêu. */
 export function MonthHero({ budget, monthName }: Props) {
-  const { income, expense, remaining, spentPercent, daysLeft, dailyAllowance } = budget
+  const { income, expense, saved, remaining, spentPercent, daysLeft, dailyAllowance } = budget
   const negative = remaining < 0
 
   return (
@@ -45,6 +45,12 @@ export function MonthHero({ budget, monthName }: Props) {
             <span className="font-medium text-gray-900">{formatVND(income)}</span> thu ({spentPercent}%)
           </p>
         </div>
+      )}
+
+      {saved > 0 && (
+        <p className="max-w-xl text-sm text-gray-600">
+          Đã để dành <span className="font-medium text-accent">{formatVND(saved)}</span> cho mục tiêu tiết kiệm, đã trừ khỏi số còn lại.
+        </p>
       )}
 
       <p className="max-w-xl text-gray-700">

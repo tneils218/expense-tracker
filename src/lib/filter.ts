@@ -1,9 +1,11 @@
+import type { GoalContribution } from '../types/goal'
 import type { ExpenseCategory, IncomeSource, Transaction } from '../types/transaction'
 import { toMonthKey } from './format'
 import { isExpenseCategory, isIncomeSource } from './validate'
 
 // 'other' có ở cả chi và thu → giá trị lọc mang theo kind để không nhập nhằng.
-export type CategoryFilter = `expense:${ExpenseCategory}` | `income:${IncomeSource}`
+// 'saving' = chỉ các lần góp / rút tiết kiệm.
+export type CategoryFilter = `expense:${ExpenseCategory}` | `income:${IncomeSource}` | 'saving'
 
 export interface Filters {
   month: string | null // 'yyyy-mm', null = tất cả
@@ -24,6 +26,7 @@ export function parseFilters(search: string): Filters {
 
 function parseCategory(raw: string | null): CategoryFilter | null {
   if (raw === null) return null
+  if (raw === 'saving') return 'saving'
   const [kind, value] = raw.split(':')
   if (kind === 'expense' && isExpenseCategory(value)) return `expense:${value}`
   if (kind === 'income' && isIncomeSource(value)) return `income:${value}`
@@ -50,7 +53,15 @@ export function filterTransactions(txs: readonly Transaction[], filters: Filters
   )
 }
 
-/** Các tháng có giao dịch, mới nhất trước */
-export function availableMonths(txs: readonly Transaction[]): string[] {
-  return [...new Set(txs.map((tx) => toMonthKey(tx.date)))].toSorted().toReversed()
+/** Lần góp / rút tiết kiệm khớp bộ lọc: lọc theo một danh mục thu / chi thì không có lần nào */
+export function filterContributions(contributions: readonly GoalContribution[], filters: Filters): GoalContribution[] {
+  return contributions.filter(
+    (c) =>
+      (filters.month === null || toMonthKey(c.date) === filters.month) && (filters.category === null || filters.category === 'saving'),
+  )
+}
+
+/** Các tháng có giao dịch hoặc lần góp / rút, mới nhất trước */
+export function availableMonths(txs: readonly Transaction[], contributions: readonly GoalContribution[] = []): string[] {
+  return [...new Set([...txs, ...contributions].map((x) => toMonthKey(x.date)))].toSorted().toReversed()
 }

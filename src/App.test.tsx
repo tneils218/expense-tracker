@@ -158,9 +158,16 @@ describe('<App />', () => {
     const overview = screen.getByRole('region', { name: 'Tổng quan tiết kiệm' })
     expect(within(overview).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20') // 4tr / 20tr
 
-    // Tiền để dành không phải chi tiêu → trang Chi tiêu vẫn trống
+    // Trang Chi tiêu: lần góp / rút hiện trong danh sách, trừ vào số dư nhưng không tính là chi
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
+    expect(await screen.findByText('Góp vào Laptop')).toBeInTheDocument()
+    expect(screen.getByText('Rút từ Laptop')).toBeInTheDocument()
+    expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−0 ₫')
+    expect(screen.getByText('Để dành').nextElementSibling).toHaveTextContent('−4.000.000 ₫')
+    expect(screen.getByText('Số dư').nextElementSibling).toHaveTextContent('−4.000.000 ₫')
+    // Lọc "Tiết kiệm" chỉ còn các lần góp / rút
+    await user.selectOptions(screen.getByLabelText('Lọc theo danh mục'), 'saving')
+    expect(screen.getByText('Góp vào Laptop')).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     await user.click(screen.getByRole('button', { name: 'Xóa mục tiêu Laptop' }))
@@ -282,9 +289,10 @@ describe('<App />', () => {
     // Lần góp tự động không xóa lẻ được
     expect(screen.getAllByRole('img', { name: /^Không xóa được lần Tự góp/ })).toHaveLength(3)
 
-    // Tiền để dành không phải chi tiêu
+    // Tiền để dành không phải chi tiêu: hiện trong danh sách, khóa như lần góp tự động
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
-    expect(await screen.findByText(/Chưa có giao dịch nào/)).toBeInTheDocument()
+    expect(await screen.findAllByText('Góp vào Laptop')).toHaveLength(3)
+    expect(screen.getByText('Tổng chi').nextElementSibling).toHaveTextContent('−0 ₫')
 
     await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
     await user.click(screen.getByRole('button', { name: 'Xóa Laptop' }))

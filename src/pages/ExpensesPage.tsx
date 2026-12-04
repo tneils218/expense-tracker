@@ -4,11 +4,12 @@ import { SummaryCards } from '../components/SummaryCards'
 import { TransactionForm } from '../components/TransactionForm'
 import { TransactionList } from '../components/TransactionList'
 import { useUrlFilters } from '../hooks/useUrlFilters'
-import { availableMonths, filterTransactions } from '../lib/filter'
+import { availableMonths, filterContributions, filterTransactions } from '../lib/filter'
 import { monthLabel } from '../lib/dashboard'
 import { toMonthKey, todayISO } from '../lib/format'
 import { upcomingThisMonth } from '../lib/recurring'
 import { summarize } from '../lib/summary'
+import type { GoalContribution } from '../types/goal'
 import type { Recurring } from '../types/recurring'
 import type { Transaction, TransactionInput } from '../types/transaction'
 
@@ -19,18 +20,33 @@ interface Props {
   onAdd: (input: TransactionInput) => Promise<string | null>
   onDelete: (id: string) => Promise<void>
   onEdit: (id: string, input: TransactionInput) => Promise<string | null>
+  /** Lần góp / rút tiết kiệm: hiện trong danh sách, trừ vào số dư (không tính là chi) */
+  contributions: readonly GoalContribution[]
+  goalNames: ReadonlyMap<string, string>
+  onDeleteContribution: (id: string) => Promise<void>
 }
 
-export function ExpensesPage({ transactions, recurring, debtNames, onAdd, onDelete, onEdit }: Props) {
+export function ExpensesPage({
+  transactions,
+  recurring,
+  debtNames,
+  onAdd,
+  onDelete,
+  onEdit,
+  contributions,
+  goalNames,
+  onDeleteContribution,
+}: Props) {
   // Bộ lọc chỉ thuộc trang này → hook đặt ở đây, không cần đưa lên App.
   const [filters, setFilters] = useUrlFilters()
   const filtered = filterTransactions(transactions, filters)
+  const filteredContributions = filterContributions(contributions, filters)
   const scope = filters.month ? `Số liệu ${monthLabel(filters.month).toLowerCase()}` : 'Số liệu mọi thời gian'
   const today = todayISO()
   // Khoản định kỳ chỉ thành giao dịch vào đúng ngày → nói rõ phần chưa được tính, tránh tưởng số dư bị sai
   const upcoming = !filters.month || filters.month === toMonthKey(today) ? upcomingThisMonth(recurring, today) : []
   const emptyMessage =
-    transactions.length === 0
+    transactions.length === 0 && contributions.length === 0
       ? 'Chưa có giao dịch nào. Thêm khoản thu hoặc chi đầu tiên bằng form ở trên.'
       : 'Không có giao dịch khớp bộ lọc. Đổi tháng, danh mục hoặc xóa bộ lọc.'
 
@@ -41,7 +57,7 @@ export function ExpensesPage({ transactions, recurring, debtNames, onAdd, onDele
         <h1 className="text-2xl font-bold">Chi tiêu</h1>
         <p className="text-gray-600">{scope}</p>
       </div>
-      <SummaryCards summary={summarize(filtered)} />
+      <SummaryCards summary={summarize(filtered, filteredContributions)} />
       {upcoming.length > 0 && (
         <p className="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-600">
           <CalendarClock size={18} aria-hidden="true" className="shrink-0 text-gray-400" />
@@ -53,9 +69,17 @@ export function ExpensesPage({ transactions, recurring, debtNames, onAdd, onDele
         <h2 id="tx-heading" className="text-lg font-semibold">
           Giao dịch
         </h2>
-        <Filters value={filters} months={availableMonths(transactions)} onChange={setFilters} />
-        <TransactionList transactions={filtered} onDelete={onDelete}
-        onEdit={onEdit} emptyMessage={emptyMessage} debtNames={debtNames} />
+        <Filters value={filters} months={availableMonths(transactions, contributions)} onChange={setFilters} />
+        <TransactionList
+          transactions={filtered}
+          contributions={filteredContributions}
+          goalNames={goalNames}
+          onDelete={onDelete}
+          onEdit={onEdit}
+          onDeleteContribution={onDeleteContribution}
+          emptyMessage={emptyMessage}
+          debtNames={debtNames}
+        />
       </section>
     </div>
   )

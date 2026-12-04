@@ -118,6 +118,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
   const [error, setError] = useState<string | null>(initial.syncError)
 
   const debtNames = new Map(debts.map((d) => [d.id, d.creditor]))
+  const goalNames = new Map(goals.map((g) => [g.id, g.name]))
 
   // Mẫu chung: gọi server → thành công mới cập nhật state.
   // Cập nhật sau `await` phải bọc startTransition để vẫn thuộc transition của form action.
@@ -384,7 +385,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
   const page = (() => {
     switch (route) {
       case 'dashboard':
-        return <DashboardPage transactions={transactions} debts={debts} debtNames={debtNames} budgets={budgets} />
+        return <DashboardPage transactions={transactions} contributions={contributions} debts={debts} debtNames={debtNames} budgets={budgets} />
       case 'expenses':
         return (
           <ExpensesPage
@@ -394,6 +395,9 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             onAdd={handleAdd}
             onDelete={handleDelete}
             onEdit={handleUpdateTransaction}
+            contributions={contributions}
+            goalNames={goalNames}
+            onDeleteContribution={handleDeleteContribution}
           />
         )
       case 'debts':

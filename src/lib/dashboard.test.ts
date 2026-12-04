@@ -51,11 +51,18 @@ describe('dashboard: số liệu cho biểu đồ', () => {
     expect(monthBudget(txs, '2026-12-04')).toEqual({
       income: 5000,
       expense: 1000,
+      saved: 0,
       remaining: 4000,
       spentPercent: 20,
       daysLeft: 28,
       dailyAllowance: 0,
     })
     expect(monthBudget([], '2026-12-04')).toMatchObject({ spentPercent: null, dailyAllowance: null })
+    // Góp tiết kiệm trong tháng trừ vào số còn lại; tháng khác không tính
+    const contributions = [
+      { id: 'c1', goalId: 'g1', amount: 1500, date: '2026-12-02' },
+      { id: 'c2', goalId: 'g1', amount: 900, date: '2026-11-30' },
+    ]
+    expect(monthBudget(txs, '2026-12-04', contributions)).toMatchObject({ saved: 1500, remaining: 2500 })
   })
 })

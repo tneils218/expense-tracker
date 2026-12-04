@@ -29,7 +29,7 @@ export function TransactionRow({ tx, label, detail, action }: Props) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 font-medium">
-          <span className="truncate">{label}</span>
+          <span className="line-clamp-2 sm:truncate">{label}</span>
           {tx.recurringId && (
             <span title="Tự tạo từ khoản định kỳ" className="shrink-0 text-gray-400">
               <Repeat size={14} aria-hidden="true" />

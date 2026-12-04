@@ -21,3 +21,19 @@ describe('filter', () => {
     expect(parseFilters(filtersToSearch(f))).toEqual(f)
   })
 })
+
+describe('lọc tiết kiệm', () => {
+  it('"saving" chỉ giữ lần góp / rút, lọc danh mục thu chi thì không có lần nào', async () => {
+    const { filterContributions, filterTransactions, parseFilters, availableMonths } = await import('./filter')
+    const contributions = [
+      { id: 'c1', goalId: 'g1', amount: 1, date: '2026-12-02' },
+      { id: 'c2', goalId: 'g1', amount: 1, date: '2026-11-02' },
+    ]
+    const txs = [{ id: 't1', kind: 'expense' as const, category: 'food' as const, amount: 1, date: '2026-10-01' }]
+    expect(parseFilters('?category=saving').category).toBe('saving')
+    expect(filterContributions(contributions, { month: '2026-12', category: 'saving' }).map((c) => c.id)).toEqual(['c1'])
+    expect(filterContributions(contributions, { month: null, category: 'expense:food' })).toEqual([])
+    expect(filterTransactions(txs, { month: null, category: 'saving' })).toEqual([])
+    expect(availableMonths(txs, contributions)).toEqual(['2026-12', '2026-11', '2026-10'])
+  })
+})
