@@ -79,6 +79,9 @@ export function TransactionForm({ onSubmit, initial }: Props) {
   return (
     <form action={formAction} className={initial ? 'space-y-5' : 'space-y-5 rounded-xl border border-gray-200 bg-surface p-5'} noValidate>
       {/* Nút chuyển Chi/Thu: radio thật (bàn phím, trình đọc màn hình), trông như một công tắc */}
+      {/* React reset form sau mỗi lần submit (kể cả khi lỗi) → radio controlled bị trả về mặc định trong DOM
+          dù state vẫn giữ. Giá trị gửi đi lấy từ ô ẩn theo state; radio chỉ là giao diện. */}
+      <input type="hidden" name="kind" value={kind} />
       <fieldset hidden={payment !== null}>
         <legend className="sr-only">Loại giao dịch</legend>
         <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1">
@@ -91,7 +94,7 @@ export function TransactionForm({ onSubmit, initial }: Props) {
             >
               <input
                 type="radio"
-                name="kind"
+                name="kindChoice"
                 value={k.value}
                 checked={kind === k.value}
                 onChange={() => setKind(k.value)}

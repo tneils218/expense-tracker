@@ -41,4 +41,20 @@ describe('<TransactionForm />', () => {
     expect(screen.getByRole('radio', { name: 'Đi lại' })).toBeChecked()
     expect(onAdd).not.toHaveBeenCalled()
   })
+
+  it('khoản thu bị báo lỗi rồi sửa lại: vẫn gửi đi là khoản thu (form reset không làm mất loại)', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn(async () => null)
+    render(<TransactionForm onSubmit={onAdd} />)
+
+    await user.click(screen.getByRole('radio', { name: 'Khoản thu' }))
+    await user.click(screen.getByRole('radio', { name: 'Lương' }))
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản thu' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText('Số tiền'))
+    await user.type(screen.getByLabelText('Số tiền'), '1000000')
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản thu' }))
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'income', source: 'salary', amount: 1_000_000 }))
+  })
 })

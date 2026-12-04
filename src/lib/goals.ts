@@ -116,3 +116,18 @@ export function goalOptions(goals: readonly SavingsGoal[], contributions: readon
     return { id: goal.id, name: goal.name, label: `${goal.name} (${remaining > 0 ? `còn thiếu ${formatVND(remaining)}` : 'đã đạt'})` }
   })
 }
+
+/** Giá trị của lựa chọn "Tạo mục tiêu mới" trong ô chọn mục tiêu (form định kỳ tiết kiệm) */
+export const NEW_GOAL = 'new'
+
+/**
+ * Mục tiêu tạo ngay trong form định kỳ: các ô goalName / goalTarget / goalDeadline.
+ * Dùng lại kiểm tra của form mục tiêu để thông báo lỗi giống hệt trang Tiết kiệm.
+ */
+export function parseNewGoalFields(formData: FormData): SavingsGoalInput | string {
+  const goal = new FormData()
+  goal.set('name', formText(formData, 'goalName'))
+  goal.set('target', formText(formData, 'goalTarget'))
+  goal.set('deadline', formText(formData, 'goalDeadline'))
+  return parseGoalForm(goal)
+}

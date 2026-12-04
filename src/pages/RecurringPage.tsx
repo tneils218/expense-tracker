@@ -8,7 +8,7 @@ import { goalOptions } from '../lib/goals'
 import { isRecurringDebt, nextOccurrence, recurringTotals, ruleRemaining, sortRecurring } from '../lib/recurring'
 import { focusRing } from '../lib/styles'
 import type { Debt } from '../types/debt'
-import type { GoalContribution, SavingsGoal } from '../types/goal'
+import type { GoalContribution, SavingsGoal, SavingsGoalInput } from '../types/goal'
 import type { Recurring, RecurringInput } from '../types/recurring'
 import type { Transaction } from '../types/transaction'
 
@@ -20,10 +20,11 @@ interface Props {
   /** Để gắn khoản tiết kiệm định kỳ với mục tiêu và biết mục tiêu nào đã đạt */
   goals: readonly SavingsGoal[]
   contributions: readonly GoalContribution[]
-  onAdd: (input: RecurringInput) => Promise<string | null>
+  /** `newGoal`: form chọn "Tạo mục tiêu mới" → App tạo mục tiêu trước rồi mới tạo khoản định kỳ */
+  onAdd: (input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
   onToggle: (rule: Recurring) => Promise<void>
   onDelete: (id: string) => Promise<void>
-  onEdit: (id: string, input: RecurringInput) => Promise<string | null>
+  onEdit: (id: string, input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
 }
 
 export function RecurringPage({ rules, debts, transactions, goals, contributions, onAdd, onToggle, onDelete, onEdit }: Props) {
@@ -108,7 +109,7 @@ export function RecurringPage({ rules, debts, transactions, goals, contributions
                   debtOptions={options}
                   goalOptions={goalChoices}
                   onToggle={() => onToggle(rule)}
-                  onEdit={(input) => onEdit(rule.id, input)}
+                  onEdit={(input, newGoal) => (newGoal ? onEdit(rule.id, input, newGoal) : onEdit(rule.id, input))}
                   onDelete={async () => {
                     removeOptimistic(rule.id)
                     await onDelete(rule.id)

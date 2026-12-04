@@ -3,10 +3,11 @@ import { todayISO } from '../lib/format'
 import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import type { DebtOption } from '../lib/debt'
-import type { GoalOption } from '../lib/goals'
+import { NEW_GOAL, parseNewGoalFields, type GoalOption } from '../lib/goals'
 import { isRecurringDebt, parseRecurringForm, recurringAutoName, scheduledDate } from '../lib/recurring'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
+import type { SavingsGoalInput } from '../types/goal'
 import type { Recurring, RecurringInput } from '../types/recurring'
 import { REGULAR_EXPENSE_CATEGORIES, REGULAR_INCOME_SOURCES } from '../types/transaction'
 import { AmountInput } from './AmountInput'
@@ -23,13 +24,16 @@ interface RawFields {
   choice: string
   debtId: string
   goalId: string
+  goalName: string
+  goalTarget: string
+  goalDeadline: string
 }
 
 type FormState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; fields: RawFields }
 
 interface Props {
   /** Lưu khoản định kỳ; trả về thông báo lỗi hoặc null */
-  onSubmit: (input: RecurringInput) => Promise<string | null>
+  onSubmit: (input: RecurringInput, newGoal?: SavingsGoalInput) => Promise<string | null>
   /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi" */
   initial?: Recurring
   /** Các khoản nợ / cho vay có thể gắn để trả / thu tự động hằng tháng */
@@ -56,6 +60,12 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   // Lựa chọn danh mục / nguồn đang chọn: "Trả nợ" / "Thu nợ" làm hiện ô chọn khoản nợ
   const [choice, setChoice] = useState<string>(initial ? choiceOf(initial) : '')
   const goalId = useId()
+  // Mục tiêu đang chọn: mục tiêu có sẵn hoặc NEW_GOAL ("Tạo mục tiêu mới" → hiện thêm ô nhập mục tiêu)
+  const [goalChoice, setGoalChoice] = useState<string>(initial?.kind === 'saving' ? initial.goalId : (goals[0]?.id ?? NEW_GOAL))
+  const isNewGoal = goals.length === 0 || goalChoice === NEW_GOAL
+  const goalNameId = useId()
+  const goalTargetId = useId()
+  const goalDeadlineId = useId()
   const debtId = useId()
   const amountId = useId()
   const startId = useId()
@@ -64,8 +74,19 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
   const names = { debts: new Map(debts.map((d) => [d.id, d.name])), goals: new Map(goals.map((g) => [g.id, g.name])) }
 
   const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
-    const result = parseRecurringForm(formData, names)
-    const error = typeof result === 'string' ? result : await onSubmit(result)
+    // Tạo mục tiêu mới ngay trong form: kiểm tra mục tiêu trước, tên khoản = tên mục tiêu mới.
+    // App tạo mục tiêu rồi mới tạo khoản định kỳ trỏ tới nó.
+    const submit = async (): Promise<string | null> => {
+      if (kind !== 'saving' || formText(formData, 'goalId') !== NEW_GOAL) {
+        const result = parseRecurringForm(formData, names)
+        return typeof result === 'string' ? result : onSubmit(result)
+      }
+      const newGoal = parseNewGoalFields(formData)
+      if (typeof newGoal === 'string') return newGoal
+      const result = parseRecurringForm(formData, { ...names, goals: new Map([...names.goals, [NEW_GOAL, newGoal.name]]) })
+      return typeof result === 'string' ? result : onSubmit(result, newGoal)
+    }
+    const error = await submit()
     if (error) {
       const get = (name: string) => formText(formData, name)
       return {
@@ -79,6 +100,9 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
           choice: kind === 'saving' ? '' : get(kind === 'expense' ? 'category' : 'source'),
           debtId: get('debtId'),
           goalId: get('goalId'),
+          goalName: get('goalName'),
+          goalTarget: get('goalTarget'),
+          goalDeadline: get('goalDeadline'),
         },
       }
     }
@@ -98,6 +122,9 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
             choice: choiceOf(initial),
             debtId: isRecurringDebt(initial) ? initial.debtId : '',
             goalId: initial.kind === 'saving' ? initial.goalId : '',
+            goalName: '',
+            goalTarget: '',
+            goalDeadline: '',
           }
         : null
   const isExpense = kind === 'expense'
@@ -111,6 +138,9 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
+      {/* React reset form sau mỗi lần submit (kể cả khi lỗi) → radio controlled bị trả về mặc định trong DOM
+          dù state vẫn giữ. Giá trị gửi đi lấy từ ô ẩn theo state; radio chỉ là giao diện. */}
+      <input type="hidden" name="kind" value={kind} />
       <fieldset>
         <legend className="sr-only">Loại khoản định kỳ</legend>
         <div className="grid grid-cols-3 rounded-lg bg-gray-100 p-1">
@@ -123,7 +153,7 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
             >
               <input
                 type="radio"
-                name="kind"
+                name="kindChoice"
                 value={k.value}
                 checked={kind === k.value}
                 onChange={() => {
@@ -139,28 +169,68 @@ export function RecurringForm({ onSubmit, initial, debts = [], goals = [] }: Pro
       </fieldset>
 
       {isSaving ? (
-        <div>
-          <label htmlFor={goalId} className="text-sm text-gray-600">
-            Góp vào mục tiêu
-          </label>
-          {goals.length === 0 ? (
-            <p className="mt-1 rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm text-gray-600">
-              Chưa có mục tiêu tiết kiệm nào. Tạo mục tiêu ở trang Tiết kiệm trước.
+        <div className="space-y-3">
+          <div>
+            {/* Ô ẩn theo state, cùng lý do với ô "kind" (select controlled cũng bị reset trong DOM) */}
+            <input type="hidden" name="goalId" value={isNewGoal ? NEW_GOAL : goalChoice} />
+            {goals.length === 0 ? (
+              // Chưa có mục tiêu nào: không cần ô chọn, tạo luôn mục tiêu mới
+              <>
+                <p className="text-sm text-gray-600">Góp vào mục tiêu mới</p>
+              </>
+            ) : (
+              <>
+                <label htmlFor={goalId} className="text-sm text-gray-600">
+                  Góp vào mục tiêu
+                </label>
+                <select
+                  id={goalId}
+                  value={goalChoice}
+                  onChange={(e) => setGoalChoice(e.target.value)}
+                  className={fieldClass}
+                >
+                  {goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.label}
+                    </option>
+                  ))}
+                  <option value={NEW_GOAL}>+ Tạo mục tiêu mới</option>
+                </select>
+              </>
+            )}
+            <p className="mt-1 text-xs text-gray-500">
+              Mỗi tháng tự ghi một lần góp vào mục tiêu, không vượt số còn thiếu. Đạt mục tiêu thì tự dừng.
             </p>
-          ) : (
-            <>
-              <select id={goalId} name="goalId" defaultValue={fields?.goalId ?? ''} className={fieldClass}>
-                <option value="">Chọn mục tiêu</option>
-                {goals.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-gray-500">
-                Mỗi tháng tự ghi một lần góp vào mục tiêu, không vượt số còn thiếu. Đạt mục tiêu thì tự dừng.
-              </p>
-            </>
+          </div>
+
+          {/* Mục tiêu mới: lưu khoản định kỳ sẽ tạo luôn mục tiêu này ở trang Tiết kiệm */}
+          {isNewGoal && (
+            <div className="grid items-start gap-3 rounded-lg border border-dashed border-gray-300 p-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label htmlFor={goalNameId} className="text-sm text-gray-600">
+                  Tên mục tiêu
+                </label>
+                <input
+                  id={goalNameId}
+                  name="goalName"
+                  placeholder="Ví dụ: Quỹ dự phòng, Du lịch Đà Lạt"
+                  defaultValue={fields?.goalName ?? ''}
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label htmlFor={goalTargetId} className="text-sm text-gray-600">
+                  Số tiền cần có (VND)
+                </label>
+                <AmountInput id={goalTargetId} name="goalTarget" min={1} step={1000} defaultValue={fields?.goalTarget ?? ''} className={fieldClass} />
+              </div>
+              <div>
+                <label htmlFor={goalDeadlineId} className="text-sm text-gray-600">
+                  Hạn (không bắt buộc)
+                </label>
+                <DatePicker id={goalDeadlineId} name="goalDeadline" defaultValue={fields?.goalDeadline ?? ''} className="mt-1" />
+              </div>
+            </div>
           )}
         </div>
       ) : isExpense ? (

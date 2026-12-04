@@ -38,7 +38,7 @@ import { RecurringPage } from './pages/RecurringPage'
 import { SavingsPage } from './pages/SavingsPage'
 import type { User } from './types/auth'
 import type { DebtInput } from './types/debt'
-import type { GoalContribution, GoalContributionInput, SavingsGoalInput } from './types/goal'
+import type { GoalContribution, GoalContributionInput, SavingsGoal, SavingsGoalInput } from './types/goal'
 import type { Recurring, RecurringInput } from './types/recurring'
 import type { RegularExpenseCategory, Transaction, TransactionInput } from './types/transaction'
 
@@ -252,14 +252,32 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     if (added.length > 0) setContributions((prev) => [...added, ...prev])
   }
   /** Số còn phải trả / thu nếu là khoản trả nợ định kỳ (để không trả vượt), null nếu là khoản thường */
-  const remainingOf = (rule: Recurring) => ruleRemaining(rule, { debts, transactions, goals, contributions }, todayISO())
+  // `extraGoals`: mục tiêu vừa tạo trong cùng thao tác (state goals chưa kịp cập nhật)
+  const remainingOf = (rule: Recurring, extraGoals: readonly SavingsGoal[] = []) =>
+    ruleRemaining(rule, { debts, transactions, goals: [...goals, ...extraGoals], contributions }, todayISO())
+
+  /**
+   * Form định kỳ chọn "Tạo mục tiêu mới": tạo mục tiêu ở trang Tiết kiệm trước,
+   * rồi trỏ khoản định kỳ tới mục tiêu đó.
+   */
+  const withNewGoal = async (input: RecurringInput, newGoal?: SavingsGoalInput) => {
+    if (!newGoal || input.kind !== 'saving') return { input, created: [] }
+    const goal = await insertGoal(newGoal)
+    startTransition(() => setGoals((prev) => [...prev, goal]))
+    return { input: { ...input, goalId: goal.id }, created: [goal] }
+  }
   const replaceRule = (rule: Recurring) => setRecurring((prev) => prev.map((r) => (r.id === rule.id ? rule : r)))
 
-  const handleAddRecurring = async (input: RecurringInput) => {
+  const handleAddRecurring = async (formInput: RecurringInput, newGoal?: SavingsGoalInput) => {
     try {
-      const rule = await insertRecurring(input)
+      const { input, created } = await withNewGoal(formInput, newGoal)
+      const rule = await insertRecurring(input).catch((e: unknown) => {
+        // Mục tiêu đã tạo vẫn giữ — báo rõ để lần thử lại chọn mục tiêu đó, không tạo trùng
+        if (created.length > 0) throw new Error(`Đã tạo mục tiêu "${newGoal?.name}" nhưng chưa lưu được khoản định kỳ: ${errorMessage(e)}`)
+        throw e
+      })
       // Ghi ngay các tháng đã đến hạn. Lỗi ở bước này không mất khoản vừa lưu: lần mở app sau sẽ ghi bù.
-      const applied = await applyRecurring(rule, todayISO(), remainingOf(rule)).catch((e: unknown) => {
+      const applied = await applyRecurring(rule, todayISO(), remainingOf(rule, created)).catch((e: unknown) => {
         setError(`Đã lưu khoản định kỳ nhưng chưa tạo được giao dịch: ${errorMessage(e)}`)
         return { rule, created: [], contributions: [] }
       })
@@ -291,11 +309,12 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
-  const handleEditRecurring = async (id: string, input: RecurringInput) => {
+  const handleEditRecurring = async (id: string, formInput: RecurringInput, newGoal?: SavingsGoalInput) => {
     try {
+      const { input, created } = await withNewGoal(formInput, newGoal)
       const updated = await editRecurring(id, input)
       // Dời tháng bắt đầu về trước → có thể phát sinh tháng đến hạn mới; lỗi ở đây để lần mở sau ghi bù
-      const applied = await applyRecurring(updated, todayISO(), remainingOf(updated)).catch((e: unknown) => {
+      const applied = await applyRecurring(updated, todayISO(), remainingOf(updated, created)).catch((e: unknown) => {
         setError(`Đã lưu thay đổi nhưng chưa tạo được giao dịch định kỳ: ${errorMessage(e)}`)
         return { rule: updated, created: [], contributions: [] }
       })

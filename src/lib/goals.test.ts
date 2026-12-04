@@ -1,5 +1,5 @@
 import type { GoalContribution, SavingsGoal } from '../types/goal'
-import { contributionsOf, goalProgress, parseContributionForm, parseGoalForm, sortGoals, summarizeGoals } from './goals'
+import { contributionsOf, goalProgress, parseContributionForm, parseGoalForm, parseNewGoalFields, sortGoals, summarizeGoals } from './goals'
 import { isGoalContribution, isSavingsGoal } from './validate'
 
 const trip: SavingsGoal = { id: 'g1', name: 'Du lịch Đà Lạt', target: 10_000_000, deadline: '2027-03-15' }
@@ -82,5 +82,17 @@ describe('type guard', () => {
     expect(isSavingsGoal({ ...trip, target: 0 })).toBe(false)
     expect(isGoalContribution(cs[2])).toBe(true)
     expect(isGoalContribution({ ...cs[0], amount: 0 })).toBe(false)
+  })
+})
+
+describe('parseNewGoalFields', () => {
+  it('đọc các ô mục tiêu mới trong form định kỳ, lỗi giống form mục tiêu', () => {
+    expect(parseNewGoalFields(form({ goalName: 'Cưới vợ', goalTarget: '100000000', goalDeadline: '2027-12-31' }))).toEqual({
+      name: 'Cưới vợ',
+      target: 100_000_000,
+      deadline: '2027-12-31',
+    })
+    expect(parseNewGoalFields(form({ goalName: '', goalTarget: '1' }))).toBe('Nhập tên mục tiêu')
+    expect(parseNewGoalFields(form({ goalName: 'A', goalTarget: '' }))).toBe('Số tiền mục tiêu phải lớn hơn 0')
   })
 })

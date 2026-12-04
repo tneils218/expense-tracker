@@ -258,6 +258,8 @@ describe('<App />', () => {
     // Không có ô tên: tên khoản lấy theo mục tiêu
     expect(screen.queryByLabelText('Tên khoản')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '3000000')
+    // Chỉ có mục tiêu sẵn có + tạo mới, không có lựa chọn trống
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Laptop/), '+ Tạo mục tiêu mới'])
     await user.selectOptions(screen.getByLabelText('Góp vào mục tiêu'), screen.getByRole('option', { name: /^Laptop/ }))
     // Ngày 1 của 2 tháng trước → 3 lần: 3tr, 3tr, 2tr
     const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
@@ -284,6 +286,30 @@ describe('<App />', () => {
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     expect(await screen.findByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
     expect(screen.queryByText(/Lịch sử góp và rút/)).not.toBeInTheDocument()
+  })
+
+  it('tiết kiệm định kỳ: tạo mục tiêu mới ngay trong form thì trang Tiết kiệm cũng có mục tiêu đó', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.click(screen.getByRole('radio', { name: 'Tiết kiệm' }))
+    expect(screen.getByText('Góp vào mục tiêu mới')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '1000000')
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản tiết kiệm định kỳ' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tên mục tiêu/i)
+
+    await user.type(screen.getByLabelText('Tên mục tiêu'), 'Du lịch')
+    await user.type(screen.getByLabelText('Số tiền cần có (VND)'), '10000000')
+    await user.clear(screen.getByLabelText('Số tiền mỗi tháng (VND)'))
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '1000000')
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản tiết kiệm định kỳ' }))
+    expect(await screen.findByText('Du lịch')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
+    expect(await screen.findByRole('heading', { name: 'Du lịch' })).toBeInTheDocument()
+    expect(screen.getAllByText(/Tự góp/).length).toBeGreaterThan(0)
   })
 
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
