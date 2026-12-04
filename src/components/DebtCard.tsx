@@ -6,13 +6,14 @@ import { DEBT_COPY } from '../lib/labels'
 import { colorTransition, controlClass, focusRing } from '../lib/styles'
 import { formText } from '../lib/transactionForm'
 import type { Debt, DebtInput } from '../types/debt'
-import type { DebtLinkedInput } from '../types/transaction'
+import type { DebtLinkedInput, Transaction } from '../types/transaction'
 import type { AutoPlan } from '../lib/recurring'
 import type { Recurring } from '../types/recurring'
 import { AmountInput } from './AmountInput'
 import { DatePicker } from './DatePicker'
 import { DebtForm } from './DebtForm'
 import { EditDialog } from './EditDialog'
+import { EntryHistory } from './EntryHistory'
 import { PlanSchedule } from './PlanSchedule'
 
 type PayState = { status: 'idle' } | { status: 'success' } | { status: 'error'; message: string; amount: string; date: string }
@@ -25,6 +26,8 @@ interface Props {
   onDelete: () => Promise<void>
   /** Lưu bản sửa khoản nợ; trả về thông báo lỗi hoặc null */
   onEdit: (input: DebtInput) => Promise<string | null>
+  /** Các lần trả (mình nợ) / thu (cho vay) của khoản này */
+  history?: readonly Transaction[]
   /** Khoản định kỳ đang tự trả / thu cho khoản này */
   autoPlans?: readonly AutoPlan[]
   /** Hoãn kỳ tới (skip = true) / bỏ hoãn (false) của một khoản định kỳ */
@@ -59,9 +62,10 @@ function StatusBadge({ progress, doneLabel }: { progress: DebtProgress; doneLabe
   return null
 }
 
-export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = [], onSkip = async () => {} }: Props) {
+export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = [], autoPlans = [], onSkip = async () => {} }: Props) {
   const [editing, setEditing] = useState(false)
   const copy = DEBT_COPY[debt.direction]
+  const lent = debt.direction === 'lent'
   const [state, payAction, isPending] = useActionState<PayState, FormData>(async (_prev, formData) => {
     const result = parsePaymentForm(formData, debt, progress.remaining)
     const error = typeof result === 'string' ? result : await onPay(result)
@@ -212,6 +216,25 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, autoPlans = 
           )}
         </form>
       )}
+
+      <EntryHistory
+        title={lent ? 'Lịch sử thu nợ' : 'Lịch sử trả nợ'}
+        entries={history.map((tx) => ({
+          id: tx.id,
+          date: tx.date,
+          label: `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
+          // Thu nợ là tiền vào (+), trả nợ là tiền ra (−)
+          amount: lent ? tx.amount : -tx.amount,
+          // Lần tự trả có ghi chú là tên khoản định kỳ → trùng thông tin, bỏ
+          note: tx.recurringId ? undefined : tx.note,
+        }))}
+        emptyText={
+          lent
+            ? 'Chưa thu lần nào. Ghi lần thu bằng ô phía trên, hoặc thêm khoản thu nợ định kỳ để app tự ghi mỗi tháng.'
+            : 'Chưa trả lần nào. Ghi lần trả bằng ô phía trên, hoặc thêm khoản trả nợ định kỳ để app tự ghi mỗi tháng.'
+        }
+        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không xóa lẻ được; xóa ${copy.noun} sẽ xóa luôn các lần này.`}
+      />
 
       {editing && (
         <EditDialog title={`Sửa ${copy.noun} ${debt.creditor}`} onClose={() => setEditing(false)}>

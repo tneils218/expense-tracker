@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck, Clock, Plus } from 'lucide-react'
 import { useOptimistic, useSyncExternalStore } from 'react'
-import { debtProgress, debtsOf, sortDebts, summarizeDebts } from '../lib/debt'
+import { debtProgress, debtsOf, isDebtLinked, sortDebts, summarizeDebts } from '../lib/debt'
 import { formatVND, todayISO } from '../lib/format'
 import { navigate, subscribeUrl } from '../lib/history'
 import { autoPlanOf, isRecurringDebt } from '../lib/recurring'
@@ -151,6 +151,7 @@ export function DebtsPage({ debts, transactions, recurring, onAddDebt, onDeleteD
               <DebtCard
                 debt={debt}
                 progress={progress}
+                history={transactions.filter((tx) => isDebtLinked(tx) && tx.debtId === debt.id)}
                 autoPlans={recurring
                   .filter((r) => r.active && isRecurringDebt(r) && r.debtId === debt.id)
                   .map((r) => autoPlanOf(r, progress.remaining, transactions, today))}

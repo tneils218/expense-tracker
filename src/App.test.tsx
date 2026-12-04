@@ -227,6 +227,7 @@ describe('<App />', () => {
     await user.selectOptions(screen.getByLabelText('Khoản nợ cần trả'), screen.getByRole('option', { name: /^Nam \(còn 5\.000\.000/ }))
     // Bắt đầu ngày 1 của 2 tháng trước → 3 lần: 2tr, 2tr, 1tr
     const [y = '', m = ''] = addMonths(toMonthKey(todayISO()), -2).split('-')
+    const month = (n: number) => addMonths(toMonthKey(todayISO()), n).split('-').reverse().join('/')
     await user.clear(screen.getByLabelText('Ngày bắt đầu'))
     await user.type(screen.getByLabelText('Ngày bắt đầu'), `01/${m}/${y}`)
     await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
@@ -237,6 +238,10 @@ describe('<App />', () => {
 
     await user.click(screen.getByRole('link', { name: 'Nợ' }))
     expect(await screen.findByText('Đã trả xong')).toBeInTheDocument()
+    // Lịch sử riêng của khoản nợ: 3 lần tự trả, nhóm theo tháng
+    await user.click(screen.getByText('Lịch sử trả nợ (3)'))
+    expect(screen.getAllByText('Tự trả')).toHaveLength(3)
+    expect(screen.getByRole('region', { name: `Tháng ${month(0)}` })).toHaveTextContent(/1 lần, −1\.000\.000/)
 
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
     expect(await screen.findAllByRole('button', { name: /^Sửa Trả nợ Nam −2\.000\.000/ })).toHaveLength(2)
@@ -275,7 +280,7 @@ describe('<App />', () => {
     expect(await screen.findByText('Đã đạt')).toBeInTheDocument()
     await user.click(screen.getByText('Lịch sử góp và rút (3)'))
     // Lần góp tự động không xóa lẻ được
-    expect(screen.getAllByRole('img', { name: /^Không xóa được lần Góp/ })).toHaveLength(3)
+    expect(screen.getAllByRole('img', { name: /^Không xóa được lần Tự góp/ })).toHaveLength(3)
 
     // Tiền để dành không phải chi tiêu
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
@@ -286,7 +291,7 @@ describe('<App />', () => {
     await screen.findByText(/Chưa có khoản định kỳ nào/)
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     expect(await screen.findByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
-    expect(screen.queryByText(/Lịch sử góp và rút/)).not.toBeInTheDocument()
+    expect(screen.getByText('Lịch sử góp và rút (0)')).toBeInTheDocument()
   })
 
   it('tiết kiệm định kỳ: tạo mục tiêu mới ngay trong form thì trang Tiết kiệm cũng có mục tiêu đó', async () => {

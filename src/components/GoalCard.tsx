@@ -1,4 +1,4 @@
-import { CalendarClock, CircleAlert, CircleCheck, Clock, Lock, Pencil, PiggyBank, Trash2, X } from 'lucide-react'
+import { CalendarClock, CircleAlert, CircleCheck, Clock, Pencil, PiggyBank, Trash2 } from 'lucide-react'
 import { startTransition, useActionState, useState } from 'react'
 import { parseContributionForm, type GoalProgress } from '../lib/goals'
 import { formatDate, formatVND, todayISO } from '../lib/format'
@@ -10,6 +10,7 @@ import type { Recurring } from '../types/recurring'
 import { AmountInput } from './AmountInput'
 import { DatePicker } from './DatePicker'
 import { EditDialog } from './EditDialog'
+import { EntryHistory } from './EntryHistory'
 import { PlanSchedule } from './PlanSchedule'
 import { GoalForm } from './GoalForm'
 
@@ -207,50 +208,21 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
         )}
       </form>
 
-      {history.length > 0 && (
-        <details className="group text-sm">
-          <summary className={`cursor-pointer rounded text-gray-600 hover:text-gray-900 ${focusRing}`}>
-            Lịch sử góp và rút ({history.length})
-          </summary>
-          <ul className="mt-2 divide-y divide-gray-100">
-            {history.map((c) => {
-              const deposit = c.amount > 0
-              const label = `${deposit ? 'Góp' : 'Rút'} ${formatVND(Math.abs(c.amount))} ngày ${formatDate(c.date)}`
-              return (
-                <li key={c.id} className="flex items-center gap-3 py-1.5">
-                  <span className="text-gray-500 tabular-nums">{formatDate(c.date)}</span>
-                  <span className="flex-1 text-gray-600">{deposit ? (c.recurringId ? 'Tự góp' : 'Góp') : 'Rút'}</span>
-                  <span className={`font-medium tabular-nums ${deposit ? 'text-income' : 'text-gray-900'}`}>
-                    {deposit ? '+' : '−'}
-                    {formatVND(Math.abs(c.amount))}
-                  </span>
-                  {c.recurringId ? (
-                    // Lần góp tự động: chỉ mất khi xóa khoản định kỳ (giống giao dịch định kỳ)
-                    <span
-                      role="img"
-                      aria-label={`Không xóa được lần ${label}: do khoản định kỳ tạo`}
-                      title="Do khoản định kỳ tạo. Xóa khoản định kỳ sẽ xóa luôn các lần góp này."
-                      className="grid size-7 cursor-help place-items-center text-gray-300"
-                    >
-                      <Lock size={13} aria-hidden="true" />
-                    </span>
-                  ) : (
-                    <form action={() => onDeleteContribution(c.id)}>
-                      <button
-                        type="submit"
-                        aria-label={`Xóa lần ${label}`}
-                        className={`grid size-7 place-items-center rounded-full text-gray-400 hover:bg-expense/10 hover:text-expense ${colorTransition} ${focusRing}`}
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </button>
-                    </form>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </details>
-      )}
+      <EntryHistory
+        title="Lịch sử góp và rút"
+        entries={history.map((c) => ({
+          id: c.id,
+          date: c.date,
+          label: c.amount > 0 ? (c.recurringId ? 'Tự góp' : 'Góp') : 'Rút',
+          amount: c.amount,
+          note: c.note,
+          // Lần góp tự động chỉ mất khi xóa khoản định kỳ (giống giao dịch định kỳ)
+          ...(c.recurringId
+            ? { lockedReason: 'Do khoản định kỳ tạo. Xóa khoản định kỳ sẽ xóa luôn các lần góp này.' }
+            : { onDelete: () => onDeleteContribution(c.id) }),
+        }))}
+        emptyText="Chưa có lần góp nào. Góp bằng ô phía trên, hoặc thêm khoản tiết kiệm định kỳ để app tự góp mỗi tháng."
+      />
 
       {editing && (
         <EditDialog title={`Sửa mục tiêu ${goal.name}`} onClose={() => setEditing(false)}>
