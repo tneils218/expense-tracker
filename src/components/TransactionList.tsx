@@ -24,11 +24,10 @@ interface Props {
   contributions?: readonly GoalContribution[]
   /** id mục tiêu → tên, để hiện "Góp vào Cưới vợ" */
   goalNames?: ReadonlyMap<string, string>
-  onDeleteContribution?: (id: string) => Promise<void>
 }
 
 const rowButton = `grid size-8 place-items-center rounded-full text-gray-400 ${colorTransition} ${focusRing}`
-const AUTO_SAVING_LOCK = 'Do khoản định kỳ tạo. Xóa khoản định kỳ sẽ xóa luôn các lần góp này.'
+const SAVING_LOCK = 'Lịch sử tiết kiệm không sửa, không xóa được. Nhập sai thì Góp hoặc Rút phần chênh lệch ở trang Tiết kiệm.'
 
 /** Ô khóa: không phải nút (không có thao tác); lý do đọc được bằng chuột (title) và trình đọc màn hình. */
 function LockMark({ reason }: { reason: string }) {
@@ -40,7 +39,7 @@ function LockMark({ reason }: { reason: string }) {
 }
 
 /** Dòng góp / rút tiết kiệm: màu nhấn (không phải thu / chi), dấu theo ảnh hưởng tới số dư (góp −, rút +). */
-function SavingRow({ contribution: c, goalName, onDelete }: { contribution: GoalContribution; goalName: string; onDelete: () => Promise<void> }) {
+function SavingRow({ contribution: c, goalName }: { contribution: GoalContribution; goalName: string }) {
   const deposit = c.amount > 0
   const label = deposit ? `Góp vào ${goalName}` : `Rút từ ${goalName}`
   const amount = `${deposit ? '−' : '+'}${formatVND(Math.abs(c.amount))}`
@@ -63,21 +62,9 @@ function SavingRow({ contribution: c, goalName, onDelete }: { contribution: Goal
       </div>
       <span className="shrink-0 font-medium tabular-nums text-accent">{amount}</span>
       <div className="flex shrink-0">
-        {/* Sửa lần góp ở trang Tiết kiệm; giữ chỗ để số tiền thẳng cột với các dòng khác */}
+        {/* Không có nút sửa; giữ chỗ để số tiền thẳng cột với các dòng khác */}
         <span aria-hidden="true" className="hidden size-8 sm:block" />
-        {c.recurringId ? (
-          <LockMark reason={AUTO_SAVING_LOCK} />
-        ) : (
-          <form action={onDelete}>
-            <button
-              type="submit"
-              aria-label={`Xóa ${label} ${amount} ngày ${c.date}`}
-              className={`${rowButton} hover:bg-expense/10 hover:text-expense`}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          </form>
-        )}
+        <LockMark reason={SAVING_LOCK} />
       </div>
     </div>
   )
@@ -91,7 +78,6 @@ export function TransactionList({
   debtNames,
   contributions = [],
   goalNames = new Map(),
-  onDeleteContribution = async () => {},
 }: Props) {
   // useOptimistic: dòng biến mất ngay khi bấm Xóa, trong lúc xóa (async) chạy.
   // Nếu state thật không đổi, khi transition kết thúc danh sách tự quay về như cũ.
@@ -132,14 +118,7 @@ export function TransactionList({
                   const c = item.contribution
                   return (
                     <li key={ledgerItemId(item)}>
-                      <SavingRow
-                        contribution={c}
-                        goalName={goalNames.get(c.goalId) ?? 'mục tiêu'}
-                        onDelete={async () => {
-                          markRemoved(c.id)
-                          await onDeleteContribution(c.id)
-                        }}
-                      />
+                      <SavingRow contribution={c} goalName={goalNames.get(c.goalId) ?? 'mục tiêu'} />
                     </li>
                   )
                 }

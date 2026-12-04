@@ -18,12 +18,11 @@ interface Props {
   onEditGoal: (id: string, input: SavingsGoalInput) => Promise<string | null>
   onDeleteGoal: (id: string) => Promise<void>
   onContribute: (input: GoalContributionInput) => Promise<string | null>
-  onDeleteContribution: (id: string) => Promise<void>
   /** Hoãn kỳ tới / bỏ hoãn của khoản tự góp */
   onSkip: (rule: Recurring, skip: boolean) => Promise<void>
 }
 
-export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onDeleteContribution, onSkip }: Props) {
+export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEditGoal, onDeleteGoal, onContribute, onSkip }: Props) {
   const [optimisticGoals, removeOptimistic] = useOptimistic(goals, (state, id: string) => state.filter((g) => g.id !== id))
 
   const today = todayISO()
@@ -92,7 +91,6 @@ export function SavingsPage({ goals, contributions, recurring, onAddGoal, onEdit
                   .map((r) => autoPlanOf(r, progress.remaining, contributions, today))}
                 onSkip={onSkip}
                 onContribute={onContribute}
-                onDeleteContribution={onDeleteContribution}
                 onEdit={(input) => onEditGoal(goal.id, input)}
                 onDelete={async () => {
                   removeOptimistic(goal.id)

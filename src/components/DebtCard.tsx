@@ -233,6 +233,8 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
             ? 'Chưa thu lần nào. Ghi lần thu bằng ô phía trên, hoặc thêm khoản thu nợ định kỳ để app tự ghi mỗi tháng.'
             : 'Chưa trả lần nào. Ghi lần trả bằng ô phía trên, hoặc thêm khoản trả nợ định kỳ để app tự ghi mỗi tháng.'
         }
+        // Còn lại sau mỗi lần: số gốc trừ tổng đã trả / thu (amount của trả nợ là số âm)
+        running={{ label: lent ? 'Còn' : 'Còn nợ', value: (cumulative) => debt.amount - Math.abs(cumulative) }}
         footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không xóa lẻ được; xóa ${copy.noun} sẽ xóa luôn các lần này.`}
       />
 

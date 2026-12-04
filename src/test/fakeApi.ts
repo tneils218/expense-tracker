@@ -215,14 +215,6 @@ export async function insertContribution(input: GoalContributionInput): Promise<
   return contribution
 }
 
-export async function deleteContribution(id: string): Promise<void> {
-  await network()
-  const data = mine()
-  // Giống policy RLS: lần góp tự động không xóa lẻ được
-  if (data.contributions.find((c) => c.id === id)?.recurringId) throw new Error('Không xóa được: lần góp này do khoản định kỳ tạo. Xóa khoản định kỳ trước.')
-  data.contributions = data.contributions.filter((c) => c.id !== id)
-}
-
 export function resetFakeApi(): void {
   db.clear()
   fakeFailures.nextFetch = false

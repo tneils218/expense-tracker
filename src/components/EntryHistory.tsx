@@ -1,6 +1,6 @@
-import { History, Lock, X } from 'lucide-react'
+import { History } from 'lucide-react'
 import { formatDate, formatVND, toMonthKey } from '../lib/format'
-import { colorTransition, focusRing } from '../lib/styles'
+import { focusRing } from '../lib/styles'
 
 export interface HistoryEntry {
   id: string
@@ -10,10 +10,6 @@ export interface HistoryEntry {
   /** Số có dấu: dương = vào (góp, thu nợ), âm = ra (rút, trả nợ) */
   amount: number
   note?: string | undefined
-  /** Có = hiện nút xóa lần này */
-  onDelete?: (() => Promise<void>) | undefined
-  /** Có = hiện khóa kèm lý do không xóa lẻ được (khi không có onDelete) */
-  lockedReason?: string | undefined
 }
 
 interface Props {
@@ -22,8 +18,10 @@ interface Props {
   entries: readonly HistoryEntry[]
   /** Chữ khi chưa có lần nào: nói cách để có lần đầu tiên */
   emptyText: string
-  /** Ghi chú chung dưới danh sách (ví dụ vì sao không xóa lẻ được) */
+  /** Ghi chú chung dưới danh sách (ví dụ nhập sai thì sửa thế nào) */
   footnote?: string
+  /** Số dư sau mỗi lần, tính từ tổng cộng dồn (theo thời gian) của `amount`: "Số dư 4.000.000 ₫", "Còn nợ …" */
+  running?: { label: string; value: (cumulative: number) => number }
 }
 
 /** Màu theo chiều tiền, luôn kèm dấu + / − (không chỉ dựa vào màu) */
@@ -35,9 +33,17 @@ function amountText(amount: number): { text: string; className: string } {
 
 /**
  * Lịch sử riêng của một khoản nợ / cho vay / mục tiêu, nhóm theo tháng (mới nhất trước) kèm tổng tháng.
+ * Chỉ để tra cứu: không sửa / xóa; nhập sai thì ghi thêm một lần bù lại (footnote nói cách).
  * Thu gọn mặc định; chưa có lần nào thì vẫn hiện để người dùng biết chỗ tra cứu.
  */
-export function EntryHistory({ title, entries, emptyText, footnote }: Props) {
+export function EntryHistory({ title, entries, emptyText, footnote, running }: Props) {
+  // Số dư sau từng lần: cộng dồn theo thời gian (cũ → mới), cùng ngày giữ thứ tự đầu vào
+  const after = new Map<string, number>()
+  let cumulative = 0
+  for (const e of entries.toSorted((a, b) => a.date.localeCompare(b.date))) {
+    cumulative += e.amount
+    if (running) after.set(e.id, running.value(cumulative))
+  }
   const sorted = entries.toSorted((a, b) => b.date.localeCompare(a.date))
   const months: { month: string; items: HistoryEntry[] }[] = []
   for (const entry of sorted) {
@@ -79,7 +85,6 @@ export function EntryHistory({ title, entries, emptyText, footnote }: Props) {
                 <ul className="divide-y divide-gray-100">
                   {items.map((e) => {
                     const amount = amountText(e.amount)
-                    const spoken = `${e.label} ${formatVND(Math.abs(e.amount))} ngày ${formatDate(e.date)}`
                     return (
                       <li key={e.id} className="flex items-center gap-3 py-1.5">
                         <span className="w-12 shrink-0 tabular-nums text-gray-500">{formatDate(e.date).slice(0, 5)}</span>
@@ -87,27 +92,14 @@ export function EntryHistory({ title, entries, emptyText, footnote }: Props) {
                           {e.label}
                           {e.note && <span className="text-gray-400"> — {e.note}</span>}
                         </span>
-                        <span className={`font-medium tabular-nums ${amount.className}`}>{amount.text}</span>
-                        {e.onDelete ? (
-                          <form action={e.onDelete}>
-                            <button
-                              type="submit"
-                              aria-label={`Xóa lần ${spoken}`}
-                              className={`grid size-7 place-items-center rounded-full text-gray-400 hover:bg-expense/10 hover:text-expense ${colorTransition} ${focusRing}`}
-                            >
-                              <X size={14} aria-hidden="true" />
-                            </button>
-                          </form>
-                        ) : e.lockedReason ? (
-                          <span
-                            role="img"
-                            aria-label={`Không xóa được lần ${spoken}: ${e.lockedReason}`}
-                            title={e.lockedReason}
-                            className="grid size-7 cursor-help place-items-center text-gray-300"
-                          >
-                            <Lock size={13} aria-hidden="true" />
-                          </span>
-                        ) : null}
+                        <span className="text-right">
+                          <span className={`block font-medium tabular-nums ${amount.className}`}>{amount.text}</span>
+                          {running && after.has(e.id) && (
+                            <span className="block text-xs tabular-nums text-gray-500">
+                              {running.label} {formatVND(after.get(e.id) ?? 0)}
+                            </span>
+                          )}
+                        </span>
                       </li>
                     )
                   })}

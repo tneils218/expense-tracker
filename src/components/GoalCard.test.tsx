@@ -6,23 +6,22 @@ import { GoalCard } from './GoalCard'
 
 const goal: SavingsGoal = { id: 'g1', name: 'Quỹ dự phòng', target: 10_000_000, deadline: '2027-03-31' }
 const history: GoalContribution[] = [{ id: 'c1', goalId: 'g1', amount: 2_000_000, date: '2026-11-01' }]
+// `history` giờ chỉ đọc; nhập sai thì rút bù (thêm một lần mới)
 
 function setup(contributions: GoalContribution[] = history) {
   const onContribute = vi.fn(async () => null)
   const onEdit = vi.fn(async () => null)
-  const onDeleteContribution = vi.fn(async () => {})
   render(
     <GoalCard
       goal={goal}
       progress={goalProgress(goal, contributions, '2026-12-04')}
       history={contributions}
       onContribute={onContribute}
-      onDeleteContribution={onDeleteContribution}
       onEdit={onEdit}
       onDelete={vi.fn(async () => {})}
     />,
   )
-  return { user: userEvent.setup(), onContribute, onEdit, onDeleteContribution }
+  return { user: userEvent.setup(), onContribute, onEdit }
 }
 
 describe('<GoalCard />', () => {
@@ -61,11 +60,22 @@ describe('<GoalCard />', () => {
     expect(screen.getByRole('button', { name: 'Rút' })).toBeDisabled()
   })
 
-  it('xóa một lần góp trong lịch sử; sửa mục tiêu qua hộp thoại', async () => {
-    const { user, onDeleteContribution, onEdit } = setup()
-    await user.click(screen.getByText('Lịch sử góp và rút (1)'))
-    await user.click(screen.getByRole('button', { name: /^Xóa lần Góp 2\.000\.000\s₫ ngày 01\/11\/2026$/ }))
-    expect(onDeleteContribution).toHaveBeenCalledExactlyOnceWith('c1')
+  it('lịch sử chỉ để xem (không có nút sửa / xóa), có số dư sau mỗi lần; sửa mục tiêu qua hộp thoại', async () => {
+    const { user, onEdit } = setup([
+      { id: 'c1', goalId: 'g1', amount: 2_000_000, date: '2026-11-01' },
+      // Góp nhầm 2tr thay vì 200k → rút 1.8tr để bù
+      { id: 'c2', goalId: 'g1', amount: 2_000_000, date: '2026-11-05' },
+      { id: 'c3', goalId: 'g1', amount: -1_800_000, date: '2026-11-06' },
+    ])
+    await user.click(screen.getByText('Lịch sử góp và rút (3)'))
+    const month = screen.getByRole('region', { name: 'Tháng 11/2026' })
+    expect(within(month).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(month).getAllByText(/^Số dư /).map((el) => el.textContent?.replace(/\s/g, ' '))).toEqual([
+      'Số dư 2.200.000 ₫',
+      'Số dư 4.000.000 ₫',
+      'Số dư 2.000.000 ₫',
+    ])
+    expect(screen.getByText(/Nhập sai thì Góp hoặc Rút phần chênh lệch/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Sửa mục tiêu Quỹ dự phòng' }))
     const dialog = screen.getByRole('dialog', { name: 'Sửa mục tiêu Quỹ dự phòng' })

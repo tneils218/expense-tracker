@@ -253,9 +253,3 @@ export async function insertContribution(input: GoalContributionInput): Promise<
   return contribution
 }
 
-export async function deleteContribution(id: string): Promise<void> {
-  // RLS chặn xóa không báo lỗi mà chỉ xóa 0 dòng → lấy lại dòng đã xóa để biết có xóa thật không.
-  const { data, error } = await supabase.from('goal_contributions').delete().eq('id', id).select('id')
-  if (error) fail('Xóa lần góp', error)
-  if (data.length === 0) throw new Error('Không xóa được: lần góp này do khoản định kỳ tạo. Xóa khoản định kỳ trước.')
-}

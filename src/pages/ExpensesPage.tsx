@@ -23,7 +23,6 @@ interface Props {
   /** Lần góp / rút tiết kiệm: hiện trong danh sách, trừ vào số dư (không tính là chi) */
   contributions: readonly GoalContribution[]
   goalNames: ReadonlyMap<string, string>
-  onDeleteContribution: (id: string) => Promise<void>
 }
 
 export function ExpensesPage({
@@ -35,7 +34,6 @@ export function ExpensesPage({
   onEdit,
   contributions,
   goalNames,
-  onDeleteContribution,
 }: Props) {
   // Bộ lọc chỉ thuộc trang này → hook đặt ở đây, không cần đưa lên App.
   const [filters, setFilters] = useUrlFilters()
@@ -76,7 +74,6 @@ export function ExpensesPage({
           goalNames={goalNames}
           onDelete={onDelete}
           onEdit={onEdit}
-          onDeleteContribution={onDeleteContribution}
           emptyMessage={emptyMessage}
           debtNames={debtNames}
         />

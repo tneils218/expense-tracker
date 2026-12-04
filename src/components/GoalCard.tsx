@@ -23,7 +23,6 @@ interface Props {
   history: readonly GoalContribution[]
   /** Lưu lần góp / rút; trả về thông báo lỗi hoặc null */
   onContribute: (input: GoalContributionInput) => Promise<string | null>
-  onDeleteContribution: (id: string) => Promise<void>
   onEdit: (input: SavingsGoalInput) => Promise<string | null>
   onDelete: () => Promise<void>
   /** Khoản định kỳ đang tự góp cho mục tiêu này */
@@ -59,7 +58,7 @@ function StatusBadge({ progress }: { progress: GoalProgress }) {
   return null
 }
 
-export function GoalCard({ goal, progress, history, onContribute, onDeleteContribution, onEdit, onDelete, autoPlans = [], onSkip = async () => {} }: Props) {
+export function GoalCard({ goal, progress, history, onContribute, onEdit, onDelete, autoPlans = [], onSkip = async () => {} }: Props) {
   const [editing, setEditing] = useState(false)
   const [state, contributeAction, isPending] = useActionState<ContributeState, FormData>(async (_prev, formData) => {
     const result = parseContributionForm(formData, goal.id, progress.saved)
@@ -216,11 +215,9 @@ export function GoalCard({ goal, progress, history, onContribute, onDeleteContri
           label: c.amount > 0 ? (c.recurringId ? 'Tự góp' : 'Góp') : 'Rút',
           amount: c.amount,
           note: c.note,
-          // Lần góp tự động chỉ mất khi xóa khoản định kỳ (giống giao dịch định kỳ)
-          ...(c.recurringId
-            ? { lockedReason: 'Do khoản định kỳ tạo. Xóa khoản định kỳ sẽ xóa luôn các lần góp này.' }
-            : { onDelete: () => onDeleteContribution(c.id) }),
         }))}
+        running={{ label: 'Số dư', value: (cumulative) => cumulative }}
+        footnote="Lịch sử không sửa, không xóa được. Nhập sai thì Góp hoặc Rút phần chênh lệch để bù lại."
         emptyText="Chưa có lần góp nào. Góp bằng ô phía trên, hoặc thêm khoản tiết kiệm định kỳ để app tự góp mỗi tháng."
       />
 

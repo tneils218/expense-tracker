@@ -6,7 +6,6 @@ import { useRoute } from './hooks/useRoute'
 import {
   applyRecurring,
   deleteBudget,
-  deleteContribution,
   deleteGoal,
   deleteDebt,
   deleteRecurring,
@@ -217,15 +216,6 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     }
   }
 
-  const handleDeleteContribution = async (id: string) => {
-    try {
-      await deleteContribution(id)
-      startTransition(() => setContributions((prev) => prev.filter((c) => c.id !== id)))
-    } catch (e) {
-      setError(errorMessage(e))
-    }
-  }
-
   const handleRemoveBudget = async (id: string) => {
     try {
       await deleteBudget(id)
@@ -397,7 +387,6 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             onEdit={handleUpdateTransaction}
             contributions={contributions}
             goalNames={goalNames}
-            onDeleteContribution={handleDeleteContribution}
           />
         )
       case 'debts':
@@ -429,7 +418,6 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             onEditGoal={handleEditGoal}
             onDeleteGoal={handleDeleteGoal}
             onContribute={handleContribute}
-            onDeleteContribution={handleDeleteContribution}
             onSkip={handleSkipRecurring}
           />
         )

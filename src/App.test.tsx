@@ -286,8 +286,9 @@ describe('<App />', () => {
     await user.click(screen.getByRole('link', { name: 'Tiết kiệm' }))
     expect(await screen.findByText('Đã đạt')).toBeInTheDocument()
     await user.click(screen.getByText('Lịch sử góp và rút (3)'))
-    // Lần góp tự động không xóa lẻ được
-    expect(screen.getAllByRole('img', { name: /^Không xóa được lần Tự góp/ })).toHaveLength(3)
+    // Lịch sử chỉ để xem: 3 lần tự góp, không có nút xóa
+    expect(screen.getAllByText('Tự góp')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /^Xóa lần/ })).not.toBeInTheDocument()
 
     // Tiền để dành không phải chi tiêu: hiện trong danh sách, khóa như lần góp tự động
     await user.click(screen.getByRole('link', { name: 'Chi tiêu' }))
