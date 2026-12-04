@@ -9,7 +9,6 @@ import {
   deleteGoal,
   deleteDebt,
   deleteRecurring,
-  deleteTransaction,
   insertContribution,
   insertDebt,
   insertGoal,
@@ -20,10 +19,10 @@ import {
   updateDebt,
   updateGoal,
   updateRecurring,
-  updateTransaction,
 } from './lib/api'
-import { isDebtLinked } from './lib/debt'
+import { debtProgress, isDebtLinked } from './lib/debt'
 import { todayISO } from './lib/format'
+import { withoutOrphanAdjustments } from './lib/adjust'
 import { DEBT_COPY } from './lib/labels'
 import { isRecurringDebt, resumedLastPeriod, ruleRemaining, skippedLastPeriod, unskippedLastPeriod } from './lib/recurring'
 import { colorTransition, focusRing } from './lib/styles'
@@ -125,26 +124,6 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     try {
       const tx = await insertTransaction(input)
       startTransition(() => setTransactions((prev) => [tx, ...prev]))
-      return null
-    } catch (e) {
-      return errorMessage(e)
-    }
-  }
-
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteTransaction(id)
-      startTransition(() => setTransactions((prev) => prev.filter((tx) => tx.id !== id)))
-    } catch (e) {
-      // useOptimistic tự trả dòng về chỗ cũ khi transition kết thúc mà state thật không đổi.
-      setError(errorMessage(e))
-    }
-  }
-
-  const handleUpdateTransaction = async (id: string, input: TransactionInput) => {
-    try {
-      const tx = await updateTransaction(id, input)
-      startTransition(() => setTransactions((prev) => prev.map((t) => (t.id === id ? tx : t))))
       return null
     } catch (e) {
       return errorMessage(e)
@@ -364,7 +343,8 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
       startTransition(() => {
         setRecurring((prev) => prev.filter((r) => r.id !== id))
         // DB xóa luôn các giao dịch / lần góp đã tạo từ khoản này (on delete cascade).
-        setTransactions((prev) => prev.filter((tx) => tx.recurringId !== id))
+        // Dòng điều chỉnh xóa theo giao dịch gốc (adjusts_id on delete cascade)
+        setTransactions((prev) => withoutOrphanAdjustments(prev.filter((tx) => tx.recurringId !== id)))
         setContributions((prev) => prev.filter((c) => c.recurringId !== id))
       })
     } catch (e) {
@@ -383,8 +363,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
             recurring={recurring}
             debtNames={debtNames}
             onAdd={handleAdd}
-            onDelete={handleDelete}
-            onEdit={handleUpdateTransaction}
+            debtRemaining={new Map(debts.map((d) => [d.id, debtProgress(d, transactions, todayISO()).remaining]))}
             contributions={contributions}
             goalNames={goalNames}
           />

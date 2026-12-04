@@ -1,5 +1,5 @@
 import { ISO_DATE, isRegularExpenseCategory, isRegularIncomeSource } from './validate'
-import type { DebtLinked, DebtLinkedInput, TransactionInput } from '../types/transaction'
+import type { TransactionInput } from '../types/transaction'
 
 export function formText(formData: FormData, name: string): string {
   const v = formData.get(name)
@@ -30,15 +30,4 @@ export function parseTransactionForm(formData: FormData): TransactionInput | str
     return isRegularIncomeSource(source) ? { ...base, kind, source } : 'Chọn nguồn thu'
   }
   return 'Loại giao dịch không hợp lệ'
-}
-
-/** Sửa một lần trả / thu nợ: chỉ đổi số tiền, ngày, ghi chú; vẫn trỏ tới khoản nợ cũ, giữ nguyên thu/chi. */
-export function parsePaymentEditForm(formData: FormData, original: DebtLinked): DebtLinkedInput | string {
-  const amount = Number(formText(formData, 'amount'))
-  const date = formText(formData, 'date')
-  const note = formText(formData, 'note')
-  if (!Number.isFinite(amount) || amount <= 0) return 'Số tiền phải lớn hơn 0'
-  if (!ISO_DATE.test(date)) return 'Ngày không hợp lệ'
-  const base = { debtId: original.debtId, amount, date, ...(note ? { note } : {}) }
-  return original.kind === 'income' ? { ...base, kind: 'income', source: 'debt' } : { ...base, kind: 'expense', category: 'debt' }
 }

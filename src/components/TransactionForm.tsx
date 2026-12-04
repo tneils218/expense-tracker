@@ -1,10 +1,9 @@
 import { useActionState, useId, useState } from 'react'
-import { isDebtLinked } from '../lib/debt'
 import { todayISO } from '../lib/format'
 import { CATEGORY_ICONS, SOURCE_ICONS } from '../lib/icons'
 import { CATEGORY_LABELS, SOURCE_LABELS } from '../lib/labels'
 import { colorTransition, fieldClass, focusRing } from '../lib/styles'
-import { formText, parsePaymentEditForm, parseTransactionForm } from '../lib/transactionForm'
+import { formText, parseTransactionForm } from '../lib/transactionForm'
 import { REGULAR_EXPENSE_CATEGORIES, REGULAR_INCOME_SOURCES, type Transaction, type TransactionInput } from '../types/transaction'
 import { AmountInput } from './AmountInput'
 import { ChoiceChips } from './ChoiceChips'
@@ -26,8 +25,6 @@ type FormState = { status: 'idle' } | { status: 'success' } | { status: 'error';
 interface Props {
   /** Lưu giao dịch; trả về thông báo lỗi hoặc null */
   onSubmit: (input: TransactionInput) => Promise<string | null>
-  /** Có = chế độ sửa: điền sẵn giá trị, nút "Lưu thay đổi", không khung card (nằm trong hộp thoại) */
-  initial?: Transaction
 }
 
 const KINDS: readonly { value: Kind; label: string }[] = [
@@ -35,16 +32,15 @@ const KINDS: readonly { value: Kind; label: string }[] = [
   { value: 'income', label: 'Khoản thu' },
 ]
 
-export function TransactionForm({ onSubmit, initial }: Props) {
+/** Thêm giao dịch. Giao dịch đã lưu không sửa được — nhập sai thì ghi điều chỉnh (AdjustForm). */
+export function TransactionForm({ onSubmit }: Props) {
   // `kind` controlled vì nó quyết định nhóm lựa chọn nào được hiển thị.
-  const [kind, setKind] = useState<Kind>(initial?.kind ?? 'expense')
-  // Lần trả nợ chỉ sửa số tiền / ngày / ghi chú — danh mục 'debt' gắn với khoản nợ, không đổi được ở đây.
-  const payment = initial && isDebtLinked(initial) ? initial : null
+  const [kind, setKind] = useState<Kind>('expense')
   const amountId = useId()
   const dateId = useId()
 
   const [state, formAction, isPending] = useActionState<FormState, FormData>(async (_prev, formData) => {
-    const result = payment ? parsePaymentEditForm(formData, payment) : parseTransactionForm(formData)
+    const result = parseTransactionForm(formData)
     const error = typeof result === 'string' ? result : await onSubmit(result)
     if (error) {
       return {
@@ -61,28 +57,18 @@ export function TransactionForm({ onSubmit, initial }: Props) {
     return { status: 'success' }
   }, { status: 'idle' })
 
-  // Lỗi → giá trị vừa gõ; sửa → giá trị cũ; thêm mới → mặc định
-  const fields: RawFields | null =
-    state.status === 'error'
-      ? state.fields
-      : initial
-        ? {
-            amount: String(initial.amount),
-            date: initial.date,
-            note: initial.note ?? '',
-            choice: initial.kind === 'income' ? initial.source : initial.category,
-          }
-        : null
+  // Lỗi → giá trị vừa gõ; còn lại → mặc định
+  const fields: RawFields | null = state.status === 'error' ? state.fields : null
   const isExpense = kind === 'expense'
-  const submitLabel = initial ? 'Lưu thay đổi' : isExpense ? 'Thêm khoản chi' : 'Thêm khoản thu'
+  const submitLabel = isExpense ? 'Thêm khoản chi' : 'Thêm khoản thu'
 
   return (
-    <form action={formAction} className={initial ? 'space-y-5' : 'space-y-5 rounded-xl border border-gray-200 bg-surface p-5'} noValidate>
+    <form action={formAction} className="space-y-5 rounded-xl border border-gray-200 bg-surface p-5" noValidate>
       {/* Nút chuyển Chi/Thu: radio thật (bàn phím, trình đọc màn hình), trông như một công tắc */}
       {/* React reset form sau mỗi lần submit (kể cả khi lỗi) → radio controlled bị trả về mặc định trong DOM
           dù state vẫn giữ. Giá trị gửi đi lấy từ ô ẩn theo state; radio chỉ là giao diện. */}
       <input type="hidden" name="kind" value={kind} />
-      <fieldset hidden={payment !== null}>
+      <fieldset>
         <legend className="sr-only">Loại giao dịch</legend>
         <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1">
           {KINDS.map((k) => (
@@ -129,7 +115,7 @@ export function TransactionForm({ onSubmit, initial }: Props) {
       </div>
 
       {/* key theo loại → đổi Chi/Thu là mount lại nhóm chip, lựa chọn mặc định đúng nhóm mới */}
-      {payment ? null : isExpense ? (
+      {isExpense ? (
         <ChoiceChips
           key="category"
           legend="Danh mục"

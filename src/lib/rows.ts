@@ -11,7 +11,6 @@ type Tables = Database['public']['Tables']
 export type TransactionInsert = Tables['transactions']['Insert']
 export type DebtInsert = Tables['debts']['Insert']
 export type RecurringInsert = Tables['recurring']['Insert']
-export type TransactionUpdate = Tables['transactions']['Update']
 export type SavingsGoalInsert = Tables['savings_goals']['Insert']
 export type GoalContributionInsert = Tables['goal_contributions']['Insert']
 
@@ -29,6 +28,7 @@ export function rowToTransaction(row: TransactionRow): Transaction | null {
     date: row.date,
     ...optional('note', row.note),
     ...optional('recurringId', row.recurring_id),
+    ...optional('adjustsId', row.adjusts_id),
     ...(row.kind === 'income' ? { source: row.source } : { category: row.category }),
     ...(row.category === 'debt' || row.source === 'debt' ? { debtId: row.debt_id } : {}),
   }
@@ -43,18 +43,10 @@ export function transactionToInsert(input: TransactionInput): TransactionInsert 
     note: input.note ?? null,
     recurring_id: input.recurringId ?? null,
     period: null,
+    adjusts_id: input.adjustsId ?? null,
   }
   if (input.kind === 'income') return { ...base, source: input.source, category: null, debt_id: input.source === 'debt' ? input.debtId : null }
   return { ...base, source: null, category: input.category, debt_id: input.category === 'debt' ? input.debtId : null }
-}
-
-/**
- * Cột cập nhật khi sửa giao dịch: như insert nhưng KHÔNG đụng recurring_id / period —
- * giao dịch tự tạo từ khoản định kỳ vẫn giữ liên kết và ràng buộc chống ghi trùng.
- */
-export function transactionToUpdate(input: TransactionInput): TransactionUpdate {
-  const { recurring_id: _recurringId, period: _period, ...rest } = transactionToInsert(input)
-  return rest
 }
 
 export function rowToBudget(row: BudgetRow): Budget | null {
@@ -130,6 +122,7 @@ export function occurrenceToInsert(rule: Exclude<Recurring, RecurringSaving>, oc
     note: rule.name,
     recurring_id: rule.id,
     period: occ.period,
+    adjusts_id: null,
   }
   if (rule.kind === 'income') {
     return { ...base, source: rule.source, category: null, debt_id: rule.source === 'debt' ? rule.debtId : null }

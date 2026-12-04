@@ -222,7 +222,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
         entries={history.map((tx) => ({
           id: tx.id,
           date: tx.date,
-          label: `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
+          label: tx.adjustsId ? 'Điều chỉnh' : `${tx.recurringId ? 'Tự ' : ''}${lent ? 'thu' : 'trả'}`.replace(/^./, (c) => c.toUpperCase()),
           // Thu nợ là tiền vào (+), trả nợ là tiền ra (−)
           amount: lent ? tx.amount : -tx.amount,
           // Lần tự trả có ghi chú là tên khoản định kỳ → trùng thông tin, bỏ
@@ -235,7 +235,7 @@ export function DebtCard({ debt, progress, onPay, onDelete, onEdit, history = []
         }
         // Còn lại sau mỗi lần: số gốc trừ tổng đã trả / thu (amount của trả nợ là số âm)
         running={{ label: lent ? 'Còn' : 'Còn nợ', value: (cumulative) => debt.amount - Math.abs(cumulative) }}
-        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không xóa lẻ được; xóa ${copy.noun} sẽ xóa luôn các lần này.`}
+        footnote={`Các lần ${lent ? 'thu' : 'trả'} cũng có trong Chi tiêu. Không sửa, không xóa được; ghi sai thì bấm Điều chỉnh ở dòng đó trong Chi tiêu.`}
       />
 
       {editing && (

@@ -1,21 +1,26 @@
-import { Lock, Pencil, PiggyBank, Repeat, Trash2 } from 'lucide-react'
-import { deleteLockReason } from '../lib/locks'
-import { startTransition, useOptimistic, useState } from 'react'
+import { Lock, PiggyBank, Repeat, SlidersHorizontal } from 'lucide-react'
+import { startTransition, useState } from 'react'
+import { effectiveAmount } from '../lib/adjust'
 import { formatDayHeading, formatVND } from '../lib/format'
 import { transactionLabel } from '../lib/labels'
 import { groupByDay, ledgerItemId } from '../lib/ledger'
 import { colorTransition, focusRing } from '../lib/styles'
 import type { GoalContribution } from '../types/goal'
 import type { Transaction, TransactionInput } from '../types/transaction'
+import { isDebtLinked } from '../lib/debt'
+import { AdjustForm } from './AdjustForm'
 import { EditDialog } from './EditDialog'
-import { TransactionForm } from './TransactionForm'
 import { TransactionRow } from './TransactionRow'
 
 interface Props {
   transactions: readonly Transaction[]
-  onDelete: (id: string) => Promise<void>
-  /** Lưu bản sửa; trả về thông báo lỗi hoặc null */
-  onEdit: (id: string, input: TransactionInput) => Promise<string | null>
+  /**
+   * Ghi dòng điều chỉnh (giao dịch không sửa / xóa được); trả về thông báo lỗi hoặc null.
+   * Dòng điều chỉnh là một giao dịch mới → App lưu như mọi giao dịch khác.
+   */
+  onAdjust: (input: TransactionInput) => Promise<string | null>
+  /** id khoản nợ → số còn lại, để lần trả / thu không bị điều chỉnh tăng quá số nợ */
+  debtRemaining?: ReadonlyMap<string, number>
   /** id khoản nợ → tên chủ nợ, để hiện "Trả nợ Ngân hàng ACB" */
   debtNames: ReadonlyMap<string, string>
   /** Chữ hiển thị khi danh sách rỗng — App quyết định vì chỉ App biết có đang lọc hay không */
@@ -32,7 +37,7 @@ const SAVING_LOCK = 'Lịch sử tiết kiệm không sửa, không xóa đượ
 /** Ô khóa: không phải nút (không có thao tác); lý do đọc được bằng chuột (title) và trình đọc màn hình. */
 function LockMark({ reason }: { reason: string }) {
   return (
-    <span role="img" aria-label={`Không xóa được: ${reason}`} title={reason} className="grid size-8 cursor-help place-items-center text-gray-300">
+    <span role="img" aria-label={`Không sửa, không xóa được: ${reason}`} title={reason} className="grid size-8 cursor-help place-items-center text-gray-300">
       <Lock size={15} aria-hidden="true" />
     </span>
   )
@@ -61,32 +66,23 @@ function SavingRow({ contribution: c, goalName }: { contribution: GoalContributi
         <p className="truncate text-sm text-gray-500">{c.note ?? 'Tiết kiệm, không tính là chi tiêu'}</p>
       </div>
       <span className="shrink-0 font-medium tabular-nums text-accent">{amount}</span>
-      <div className="flex shrink-0">
-        {/* Không có nút sửa; giữ chỗ để số tiền thẳng cột với các dòng khác */}
-        <span aria-hidden="true" className="hidden size-8 sm:block" />
-        <LockMark reason={SAVING_LOCK} />
-      </div>
+      <LockMark reason={SAVING_LOCK} />
     </div>
   )
 }
 
 export function TransactionList({
   transactions,
-  onDelete,
-  onEdit,
+  onAdjust,
+  debtRemaining = new Map(),
   emptyMessage,
   debtNames,
   contributions = [],
   goalNames = new Map(),
 }: Props) {
-  // useOptimistic: dòng biến mất ngay khi bấm Xóa, trong lúc xóa (async) chạy.
-  // Nếu state thật không đổi, khi transition kết thúc danh sách tự quay về như cũ.
-  const [removed, markRemoved] = useOptimistic<ReadonlySet<string>, string>(new Set(), (state, id) => new Set([...state, id]))
-  const [editing, setEditing] = useState<Transaction | null>(null)
-  const groups = groupByDay(
-    transactions.filter((tx) => !removed.has(tx.id)),
-    contributions.filter((c) => !removed.has(c.id)),
-  )
+  const [adjusting, setAdjusting] = useState<Transaction | null>(null)
+  const groups = groupByDay(transactions, contributions)
+  const byId = new Map(transactions.map((tx) => [tx.id, tx]))
 
   if (groups.length === 0) {
     return (
@@ -123,44 +119,40 @@ export function TransactionList({
                   )
                 }
                 const tx = item.tx
+                // Dòng điều chỉnh: hiện nhãn của giao dịch gốc, không điều chỉnh tiếp (luôn điều chỉnh giao dịch gốc)
+                if (tx.adjustsId !== undefined) {
+                  const original = byId.get(tx.adjustsId)
+                  const label = `Điều chỉnh ${transactionLabel(tx, debtNames)}`
+                  return (
+                    <li key={ledgerItemId(item)}>
+                      <TransactionRow
+                        tx={tx}
+                        label={label}
+                        detail={tx.note ?? (original ? `Sửa lại giao dịch ${formatVND(original.amount)}` : undefined)}
+                        action={<span aria-hidden="true" className="size-8 shrink-0" />}
+                      />
+                    </li>
+                  )
+                }
                 const label = transactionLabel(tx, debtNames)
-                const lock = deleteLockReason(tx)
+                const current = effectiveAmount(tx, transactions)
+                const adjusted = current !== tx.amount ? `Đã điều chỉnh còn ${formatVND(current)}` : undefined
                 return (
                   <li key={ledgerItemId(item)}>
                     <TransactionRow
                       tx={tx}
                       label={label}
-                      detail={tx.note}
+                      detail={[tx.note, adjusted].filter(Boolean).join('. ') || undefined}
                       action={
-                        <div className="flex shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setEditing(tx)}
-                            aria-label={`Sửa ${label} ${tx.kind === 'expense' ? '−' : '+'}${formatVND(tx.amount)} ngày ${tx.date}`}
-                            className={`${rowButton} hover:bg-gray-100 hover:text-gray-900`}
-                          >
-                            <Pencil size={15} aria-hidden="true" />
-                          </button>
-                          {lock ? (
-                            <LockMark reason={lock} />
-                          ) : (
-                            /* <form action> tự chạy trong transition → được phép gọi optimistic update */
-                            <form
-                              action={async () => {
-                                markRemoved(tx.id)
-                                await onDelete(tx.id)
-                              }}
-                            >
-                              <button
-                                type="submit"
-                                aria-label={`Xóa ${label} ${tx.kind === 'expense' ? '−' : '+'}${formatVND(tx.amount)} ngày ${tx.date}`}
-                                className={`${rowButton} hover:bg-expense/10 hover:text-expense`}
-                              >
-                                <Trash2 size={16} aria-hidden="true" />
-                              </button>
-                            </form>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAdjusting(tx)}
+                          aria-label={`Điều chỉnh ${label} ${tx.kind === 'expense' ? '−' : '+'}${formatVND(tx.amount)} ngày ${tx.date}`}
+                          title="Điều chỉnh (giao dịch không sửa, không xóa được)"
+                          className={`${rowButton} shrink-0 hover:bg-gray-100 hover:text-gray-900`}
+                        >
+                          <SlidersHorizontal size={15} aria-hidden="true" />
+                        </button>
                       }
                     />
                   </li>
@@ -171,14 +163,17 @@ export function TransactionList({
         )
       })}
 
-      {editing && (
-        <EditDialog title="Sửa giao dịch" onClose={() => setEditing(null)}>
-          <TransactionForm
-            initial={editing}
+      {adjusting && (
+        <EditDialog title="Điều chỉnh giao dịch" onClose={() => setAdjusting(null)}>
+          <AdjustForm
+            original={adjusting}
+            label={transactionLabel(adjusting, debtNames)}
+            current={effectiveAmount(adjusting, transactions)}
+            maxIncrease={isDebtLinked(adjusting) && adjusting.debtId !== null ? (debtRemaining.get(adjusting.debtId) ?? null) : null}
             onSubmit={async (input) => {
-              const error = await onEdit(editing.id, input)
+              const error = await onAdjust(input)
               // Cập nhật state sau await → bọc startTransition (vẫn trong action của form)
-              if (!error) startTransition(() => setEditing(null))
+              if (!error) startTransition(() => setAdjusting(null))
               return error
             }}
           />

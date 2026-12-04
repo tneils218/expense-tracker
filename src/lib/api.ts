@@ -22,7 +22,6 @@ import {
   rowToRecurring,
   rowToTransaction,
   transactionToInsert,
-  transactionToUpdate,
 } from './rows'
 import { supabase } from './supabase'
 
@@ -87,23 +86,6 @@ export async function insertTransaction(input: TransactionInput): Promise<Transa
   const tx = rowToTransaction(data)
   if (!tx) throw new Error('Dữ liệu trả về không hợp lệ')
   return tx
-}
-
-export async function updateTransaction(id: string, input: TransactionInput): Promise<Transaction> {
-  const { data, error } = await supabase.from('transactions').update(transactionToUpdate(input)).eq('id', id).select().single()
-  if (error) fail('Sửa giao dịch', error)
-  const tx = rowToTransaction(data)
-  if (!tx) throw new Error('Dữ liệu trả về không hợp lệ')
-  return tx
-}
-
-export async function deleteTransaction(id: string): Promise<void> {
-  // RLS chặn xóa không báo lỗi mà chỉ xóa 0 dòng → lấy lại dòng đã xóa để biết có xóa thật không.
-  const { data, error } = await supabase.from('transactions').delete().eq('id', id).select('id')
-  if (error) fail('Xóa giao dịch', error)
-  if (data.length === 0) {
-    throw new Error('Không xóa được giao dịch: giao dịch thuộc khoản định kỳ hoặc khoản nợ còn tồn tại. Xóa khoản đó trước.')
-  }
 }
 
 export async function insertDebt(input: DebtInput): Promise<Debt> {

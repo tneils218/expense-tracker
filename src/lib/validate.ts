@@ -41,12 +41,15 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 export function isTransaction(v: unknown): v is Transaction {
   if (!isRecord(v)) return false
-  const { id, amount, date, note, kind } = v
+  const { id, amount, date, note, kind, adjustsId } = v
+  const isAdjustment = typeof adjustsId === 'string' && adjustsId !== ''
   const baseOk =
     typeof id === 'string' &&
     typeof amount === 'number' &&
     Number.isFinite(amount) &&
-    amount > 0 &&
+    // Giao dịch gốc > 0; dòng điều chỉnh khác 0 (âm = giảm)
+    (isAdjustment ? amount !== 0 : amount > 0) &&
+    (adjustsId === undefined || isAdjustment) &&
     typeof date === 'string' &&
     ISO_DATE.test(date) &&
     (note === undefined || typeof note === 'string') &&
