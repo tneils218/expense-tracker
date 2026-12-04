@@ -14,7 +14,7 @@ const db = new Map<string, UserData>()
 // user-event còn chạy → React xếp việc render lại vào hàng đợi của act và không bao giờ chạy.
 const network = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 /** Đặt true để lần gọi fetchUserData kế tiếp ném lỗi (giả lập mất mạng) */
-export const fakeFailures = { nextFetch: false }
+export const fakeFailures = { nextFetch: false, applyRecurring: false }
 
 function mine(): UserData {
   const auth = getAuthState()
@@ -133,6 +133,7 @@ export async function applyRecurring(rule: Recurring, today: string): Promise<Ap
   const last = due.at(-1)
   if (!last) return { rule, created: [] }
   await network()
+  if (fakeFailures.applyRecurring) throw new Error('Tạo giao dịch định kỳ thất bại: không có quyền truy cập dữ liệu.')
   const created = due.map((occ) => {
     const base = { id: crypto.randomUUID(), amount: rule.amount, date: occ.date, note: rule.name, recurringId: rule.id }
     return rule.kind === 'income'
@@ -197,4 +198,5 @@ export async function deleteContribution(id: string): Promise<void> {
 export function resetFakeApi(): void {
   db.clear()
   fakeFailures.nextFetch = false
+  fakeFailures.applyRecurring = false
 }

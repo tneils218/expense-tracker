@@ -3,9 +3,14 @@
 import { applyRecurring, fetchUserData, type UserData } from './api'
 import { todayISO } from './format'
 
-const cache = new Map<string, Promise<UserData>>()
+/** Dữ liệu đã tải + lỗi khi tạo giao dịch định kỳ (nếu có) để App báo cho người dùng */
+export interface LoadedData extends UserData {
+  syncError: string | null
+}
 
-export function loadUserData(userId: string): Promise<UserData> {
+const cache = new Map<string, Promise<LoadedData>>()
+
+export function loadUserData(userId: string): Promise<LoadedData> {
   let promise = cache.get(userId)
   if (!promise) {
     promise = fetchUserData().then((data) => syncRecurring(data, todayISO()))
@@ -23,11 +28,15 @@ export function invalidateUserData(userId: string): void {
  * Mỗi lần tải dữ liệu: tạo các giao dịch định kỳ đã đến hạn mà chưa tạo.
  * Một khoản lỗi không chặn cả app — bỏ qua, lần mở sau sẽ thử lại (không sinh trùng nhờ ràng buộc unique).
  */
-export async function syncRecurring(data: UserData, today: string): Promise<UserData> {
+export async function syncRecurring(data: UserData, today: string): Promise<LoadedData> {
+  const failed: string[] = []
+  let reason = ''
   const results = await Promise.all(
     data.recurring.map((rule) =>
       applyRecurring(rule, today).catch((e: unknown) => {
         console.error('Không tạo được giao dịch định kỳ', rule.name, e)
+        failed.push(rule.name)
+        if (!reason && e instanceof Error) reason = e.message
         return { rule, created: [] }
       }),
     ),
@@ -35,6 +44,8 @@ export async function syncRecurring(data: UserData, today: string): Promise<User
   const created = results.flatMap((r) => r.created)
   return {
     ...data,
+    // Trước đây chỉ ghi console → người dùng thấy số dư 0 mà không biết vì sao
+    syncError: failed.length === 0 ? null : `Chưa tạo được giao dịch cho khoản định kỳ: ${failed.join(', ')}. ${reason}`.trim(),
     recurring: results.map((r) => r.rule),
     // Giữ thứ tự mới nhất trước như khi tải từ server
     transactions: [...created, ...data.transactions].sort((a, b) => b.date.localeCompare(a.date)),

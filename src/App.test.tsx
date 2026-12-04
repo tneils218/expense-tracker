@@ -167,6 +167,23 @@ describe('<App />', () => {
     expect(await screen.findByText(/Chưa có mục tiêu nào/)).toBeInTheDocument()
   })
 
+  it('không tạo được giao dịch định kỳ thì báo lỗi, không im lặng', async () => {
+    fakeFailures.applyRecurring = true
+    const user = userEvent.setup()
+    render(<App />)
+    await register(user, 'An', 'an@vd.vn')
+
+    await user.click(screen.getByRole('link', { name: 'Định kỳ' }))
+    await user.type(screen.getByLabelText('Tên khoản'), 'Tiền nhà')
+    await user.type(screen.getByLabelText('Số tiền mỗi tháng (VND)'), '5000000')
+    await user.click(screen.getByRole('radio', { name: 'Nhà ở' }))
+    await user.clear(screen.getByLabelText('Ngày bắt đầu'))
+    await user.type(screen.getByLabelText('Ngày bắt đầu'), todayISO().split('-').reverse().join('/'))
+    await user.click(screen.getByRole('button', { name: 'Thêm khoản chi định kỳ' }))
+
+    expect(await screen.findByText(/chưa tạo được giao dịch: Tạo giao dịch định kỳ thất bại/)).toBeInTheDocument()
+  })
+
   it('tải dữ liệu lỗi thì hiện nút Thử lại', async () => {
     fakeFailures.nextFetch = true
     const user = userEvent.setup()

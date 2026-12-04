@@ -101,7 +101,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
   const [budgets, setBudgets] = useState(initial.budgets)
   const [goals, setGoals] = useState(initial.goals)
   const [contributions, setContributions] = useState(initial.contributions)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initial.syncError)
 
   const debtNames = new Map(debts.map((d) => [d.id, d.creditor]))
 
@@ -254,7 +254,10 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     try {
       const rule = await insertRecurring(input)
       // Ghi ngay các tháng đã đến hạn. Lỗi ở bước này không mất khoản vừa lưu: lần mở app sau sẽ ghi bù.
-      const applied = await applyRecurring(rule, todayISO()).catch(() => ({ rule, created: [] }))
+      const applied = await applyRecurring(rule, todayISO()).catch((e: unknown) => {
+        setError(`Đã lưu khoản định kỳ nhưng chưa tạo được giao dịch: ${errorMessage(e)}`)
+        return { rule, created: [] }
+      })
       startTransition(() => {
         setRecurring((prev) => [...prev, applied.rule])
         addCreated(applied.created)
@@ -287,7 +290,10 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
     try {
       const updated = await editRecurring(id, input)
       // Dời tháng bắt đầu về trước → có thể phát sinh tháng đến hạn mới; lỗi ở đây để lần mở sau ghi bù
-      const applied = await applyRecurring(updated, todayISO()).catch(() => ({ rule: updated, created: [] }))
+      const applied = await applyRecurring(updated, todayISO()).catch((e: unknown) => {
+        setError(`Đã lưu thay đổi nhưng chưa tạo được giao dịch định kỳ: ${errorMessage(e)}`)
+        return { rule: updated, created: [] }
+      })
       startTransition(() => {
         replaceRule(applied.rule)
         addCreated(applied.created)
@@ -325,6 +331,7 @@ function UserDataApp({ userId, route }: { userId: string; route: ReturnType<type
         return (
           <ExpensesPage
             transactions={transactions}
+            recurring={recurring}
             debtNames={debtNames}
             onAdd={handleAdd}
             onDelete={handleDelete}

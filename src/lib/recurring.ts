@@ -111,3 +111,15 @@ export function parseRecurringForm(formData: FormData): RecurringInput | string 
   }
   return 'Chọn loại: khoản chi hoặc khoản thu'
 }
+
+/**
+ * Khoản định kỳ còn đến hạn trong tháng này nhưng chưa tới ngày → chưa có giao dịch,
+ * chưa tính vào tổng thu / chi / số dư. Sắp theo ngày.
+ */
+export function upcomingThisMonth(rules: readonly Recurring[], today: string): { rule: Recurring; date: string }[] {
+  const month = toMonthKey(today)
+  return rules
+    .map((rule) => ({ rule, date: nextOccurrence(rule, today) }))
+    .filter((x): x is { rule: Recurring; date: string } => x.date !== null && toMonthKey(x.date) === month)
+    .toSorted((a, b) => a.date.localeCompare(b.date))
+}

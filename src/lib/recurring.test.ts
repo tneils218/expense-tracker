@@ -7,6 +7,7 @@ import {
   resumedLastPeriod,
   scheduledDate,
   sortRecurring,
+  upcomingThisMonth,
 } from './recurring'
 
 const rule = (over: Partial<Recurring> = {}): Recurring =>
@@ -120,5 +121,21 @@ describe('parseRecurringForm', () => {
     // DatePicker gửi '' khi ngày gõ sai
     expect(parseRecurringForm(form({ ...valid, startDate: '' }))).toMatch(/Ngày bắt đầu không hợp lệ/)
     expect(parseRecurringForm(form({ ...valid, category: 'debt' }))).toBe('Chọn danh mục')
+  })
+})
+
+describe('upcomingThisMonth', () => {
+  it('chỉ lấy khoản còn đến hạn trong tháng này (chưa tới ngày), bỏ khoản tạm dừng / đã tạo / tháng sau', () => {
+    const rules = [
+      rule({ id: 'a', dayOfMonth: 20, lastPeriod: '2026-11' }), // 20/12 → sắp tới
+      rule({ id: 'b', dayOfMonth: 10, lastPeriod: '2026-11' }), // 10/12 → sắp tới
+      rule({ id: 'c', dayOfMonth: 1, lastPeriod: '2026-12' }), // tháng này đã tạo → lần tới 01/01
+      rule({ id: 'd', dayOfMonth: 15, active: false }),
+      rule({ id: 'e', dayOfMonth: 15, startMonth: '2027-01' }), // bắt đầu tháng sau
+    ]
+    expect(upcomingThisMonth(rules, '2026-12-04').map((x) => [x.rule.id, x.date])).toEqual([
+      ['b', '2026-12-10'],
+      ['a', '2026-12-20'],
+    ])
   })
 })
