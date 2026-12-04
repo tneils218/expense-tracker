@@ -170,6 +170,75 @@
   :root[data-theme="dark"] select.field {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393a19a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
+
+  /*
+    Danh sách thả xuống của select. Trình duyệt hỗ trợ "customizable select" (Chrome/Edge 135+):
+    style hẳn danh sách theo theme. Trình duyệt khác giữ danh sách gốc của hệ điều hành,
+    vẫn đúng sáng/tối nhờ color-scheme ở :root.
+  */
+  @supports (appearance: base-select) {
+    select.field,
+    select.field::picker(select) {
+      appearance: base-select;
+    }
+
+    /* Đã có mũi tên riêng (background-image) */
+    select.field::picker-icon {
+      display: none;
+    }
+
+    select.field::picker(select) {
+      margin-block: 0.25rem;
+      padding: 0.25rem;
+      max-height: min(20rem, 60dvh);
+      border: 1px solid var(--color-field-border);
+      border-radius: 0.75rem;
+      background-color: var(--color-surface);
+      color: var(--color-gray-900);
+      box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.25);
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-gray-300) transparent;
+    }
+
+    select.field option {
+      padding: 0.4rem 0.75rem;
+      border-radius: 0.5rem;
+      cursor: pointer;
+      font-weight: 400;
+      color: var(--color-gray-900);
+
+      &::checkmark {
+        display: none;
+      }
+      &:hover,
+      &:focus-visible {
+        outline: none;
+        background-color: var(--color-gray-100);
+      }
+      /* Mục đang chọn: nền nhạt + chữ màu nhấn, không chỉ dựa vào màu (đậm hơn) */
+      &:checked {
+        background-color: color-mix(in oklab, var(--color-accent) 14%, var(--color-surface));
+        color: var(--color-accent);
+        font-weight: 600;
+      }
+      /* Mục giữ chỗ ("Chọn mục tiêu"…) */
+      &[value=""]:not(:checked) {
+        color: var(--color-gray-500);
+      }
+    }
+
+    /* Tiêu đề nhóm (Chi / Thu): chữ nhỏ, nhạt; option bên trong giữ cỡ chữ thường */
+    select.field optgroup {
+      padding-top: 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--color-gray-500);
+
+      & option {
+        font-size: 0.875rem;
+      }
+    }
+  }
 }
 
 /* Lịch chọn ngày (react-day-picker) theo theme của app — biến --rdp-* là API style của thư viện */
